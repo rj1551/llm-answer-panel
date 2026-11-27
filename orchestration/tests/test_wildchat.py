@@ -2,6 +2,7 @@ import datetime as dt
 import hashlib
 import io
 import os
+import urllib.error
 
 import pyarrow as pa
 import pytest
@@ -69,14 +70,19 @@ def test_to_load_batch_rejects_empty_conversation():
         wildchat.to_load_batch(bad, "f.parquet")
 
 
-def fake_file(monkeypatch, body: bytes, sha: str):
+def fake_file(monkeypatch, body: bytes, sha: str, responses=None):
+    """Fake the download; `responses` lists what each call returns (bytes or an exception)."""
     monkeypatch.setitem(wildchat.FILES, "x.parquet", {"name": "x.parquet", "size": len(body),
                                                       "sha256": sha})
+    monkeypatch.setattr(wildchat, "RETRY_BASE_SECONDS", 0)
     calls = []
 
     def urlopen(url, timeout):
         calls.append(url)
-        return io.BytesIO(body)
+        result = responses.pop(0) if responses else body
+        if isinstance(result, Exception):
+            raise result
+        return io.BytesIO(result)
 
     monkeypatch.setattr(wildchat.urllib.request, "urlopen", urlopen)
     return calls
@@ -93,10 +99,21 @@ def test_download_verifies_and_skips_existing(tmp_path, monkeypatch):
 
 
 def test_download_rejects_bad_hash(tmp_path, monkeypatch):
-    fake_file(monkeypatch, b"tampered", "0" * 64)
+    calls = fake_file(monkeypatch, b"tampered", "0" * 64)
     with pytest.raises(ValueError, match="does not match"):
         wildchat.ensure_downloaded("x.parquet", tmp_path)
+    assert len(calls) == wildchat.DOWNLOAD_ATTEMPTS
     assert list(tmp_path.iterdir()) == []  # no partial or unverified file left behind
+
+
+def test_download_retries_dns_failure_and_truncated_file(tmp_path, monkeypatch):
+    body = b"parquet bytes"
+    dns = urllib.error.URLError("Temporary failure in name resolution")
+    calls = fake_file(monkeypatch, body, hashlib.sha256(body).hexdigest(),
+                      responses=[dns, body[:5], body])
+    assert wildchat.ensure_downloaded("x.parquet", tmp_path).read_bytes() == body
+    assert len(calls) == 3
+    assert [p.name for p in tmp_path.iterdir()] == ["x.parquet"]
 
 
 @pytest.mark.skipif(

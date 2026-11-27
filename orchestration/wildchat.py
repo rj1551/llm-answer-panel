@@ -8,6 +8,7 @@ that file's ClickHouse partition, so any file can be reloaded on its own.
 import hashlib
 import json
 import os
+import time
 import urllib.request
 from pathlib import Path
 
@@ -35,6 +36,8 @@ FILES = {f["name"]: f for f in INDEX["files"]}
 DATA_DIR = Path(os.getenv("WILDCHAT_DIR", Path(__file__).parent.parent / "data" / "wildchat"))
 TABLE = "raw.wildchat_conversations"
 BATCH_ROWS = 2_000  # rows per insert; keeps memory per batch to a few tens of MB
+DOWNLOAD_ATTEMPTS = 4  # network blips (DNS, dropped connections) are common over 15 GB
+RETRY_BASE_SECONDS = 10
 
 wildchat_files = StaticPartitionsDefinition(sorted(FILES))
 
@@ -95,15 +98,24 @@ def ensure_downloaded(name: str, data_dir: Path = DATA_DIR) -> Path:
         return path
     data_dir.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".part")
-    with urllib.request.urlopen(file_url(name), timeout=60) as resp, tmp.open("wb") as out:
-        for chunk in iter(lambda: resp.read(1 << 20), b""):
-            out.write(chunk)
-    got = sha256_of(tmp)
-    if got != meta["sha256"]:
-        tmp.unlink()
-        raise ValueError(f"{name}: SHA-256 {got} does not match the pinned {meta['sha256']}")
-    tmp.rename(path)  # only a verified file ever gets the final name
-    return path
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(file_url(name), timeout=60) as resp, \
+                    tmp.open("wb") as out:
+                for chunk in iter(lambda: resp.read(1 << 20), b""):
+                    out.write(chunk)
+            got = sha256_of(tmp)
+            if got != meta["sha256"]:  # usually a connection cut off mid-file
+                raise ValueError(f"{name}: SHA-256 {got} of {tmp.stat().st_size} bytes does "
+                                 f"not match the pinned {meta['sha256']} ({meta['size']} bytes)")
+            tmp.rename(path)  # only a verified file ever gets the final name
+            return path
+        except (OSError, ValueError):  # URLError and timeouts are OSErrors
+            tmp.unlink(missing_ok=True)
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            time.sleep(RETRY_BASE_SECONDS * 2 ** (attempt - 1))
+    raise AssertionError("unreachable")
 
 
 def to_load_batch(batch: pa.RecordBatch, source_file: str) -> pa.Table:
