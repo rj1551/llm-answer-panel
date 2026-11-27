@@ -10,6 +10,7 @@ dependencies = [
     "dbt-clickhouse==1.10.4",
     "clickhouse-connect==1.13.0",
     "python-dotenv[cli]==1.2.4",
+    "pyarrow==26.0.1",
 ]
 
 [project.optional-dependencies]

@@ -1,4 +1,4 @@
-.PHONY: install up dagster down dbt-debug test test-live lint validate collector-build collector-lint deploy invoke
+.PHONY: install up dagster down dbt-debug test test-live lint validate load-wildchat collector-build collector-lint deploy invoke
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -36,6 +36,14 @@ test-live:
 
 lint:
 	$(BIN)/ruff check .
+
+# Download and load all 86 WildChat files (about 15 GB, no API calls), one Dagster run per
+# file. Verified downloads are reused, and each file replaces only its own partition.
+load-wildchat:
+	for f in $$($(BIN)/python -c 'from orchestration.wildchat import FILES; print(*sorted(FILES))'); do \
+	  $(ENV) $(BIN)/dagster asset materialize -m orchestration.definitions \
+	    --select raw/wildchat_conversations --partition $$f || exit 1; \
+	done
 
 # Offline checks that need neither Docker nor a database.
 validate:
