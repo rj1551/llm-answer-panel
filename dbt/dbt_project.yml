@@ -15,6 +15,10 @@ vars:
   # Compared with the conversation's last reply time, in UTC; the end is exclusive.
   wildchat_window_start: "2023-04-09"
   wildchat_window_end: "2024-09-01"
+  # Commercial-intent tagging (SPEC §8, dbt/rules/intent_rules.yaml): longer user turns
+  # are never tagged, and at most this many turns per user (hashed_ip) enter the samples.
+  wildchat_intent_max_words: 60
+  wildchat_user_turn_cap: 5
 
 models:
   llm_answer_panel:

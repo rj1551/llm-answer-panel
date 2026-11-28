@@ -34,3 +34,11 @@ def test_clickhouse_has_panel_databases():
     assert client.command("SELECT 1") == 1
     databases = set(client.query("SHOW DATABASES").result_columns[0])
     assert {"raw", "staging"} <= databases
+
+
+def test_session_5_models_and_seeds_carry_checks():
+    graph = defs.resolve_asset_graph()
+    checked = {c.asset_key for c in graph.asset_check_keys}
+    for name in ["int_wildchat__commercial_turns", "int_wildchat__brand_mentions",
+                 "int_wildchat__prompt_candidates", "brands", "wildchat_intent_rules"]:
+        assert AssetKey(name) in checked, name

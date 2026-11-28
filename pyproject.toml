@@ -27,13 +27,13 @@ include = ["orchestration*"]
 module_name = "orchestration.definitions"
 
 [tool.pytest.ini_options]
-testpaths = ["orchestration/tests", "collector/tests"]
-pythonpath = ["collector/src"]
+testpaths = ["orchestration/tests", "collector/tests", "scripts/tests"]
+pythonpath = ["collector/src", "scripts"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = [".", "collector/src"]
+src = [".", "collector/src", "scripts"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["orchestration", "engines", "handler"]
+known-first-party = ["orchestration", "engines", "handler", "build_seeds"]

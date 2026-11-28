@@ -1,0 +1,211 @@
+# Tracked brands per category, with aliases (SPEC §3, §6). The one brand list:
+# `make seeds` generates dbt/seeds/brands.csv from it and `make seeds-check` (CI) fails
+# if they differ. The collector itself never reads this file.
+#
+# Matching is a whole-word match on the brand name or any alias: case-insensitive for a
+# plain string, case-sensitive for an alias written as {cs: "..."}. Brands that are
+# ordinary words get only multiword or case-sensitive aliases (SPEC §12), and the brand
+# name itself is not matched when `match_name: false`.
+#
+# Session 5 lists every category still in the running; the ones not chosen are dropped
+# once the final 6 are picked (DECISIONS.md).
+
+laptops:
+  Apple: [macbook, macbook air, macbook pro]
+  Dell: [dell, xps, alienware, inspiron, dell latitude]
+  HP: [hp, hewlett-packard, hewlett packard, hp spectre, hp pavilion, hp omen, elitebook]
+  Lenovo: [lenovo, thinkpad, ideapad, yoga slim, lenovo legion]
+  ASUS: [asus, zenbook, vivobook, rog zephyrus, rog strix]
+  Acer: [acer, acer aspire, acer swift, predator helios, acer nitro]
+  Microsoft: [surface laptop, surface pro, surface book]
+  Samsung: [galaxy book]
+  MSI: [msi]
+  Razer: [razer blade]
+  Framework: {match_name: false, aliases: [framework laptop]}
+
+running_shoes:
+  Nike: [nike, pegasus, vaporfly, alphafly, invincible run]
+  Adidas: [adidas, adizero, ultraboost]
+  Brooks: [brooks, ghost 15, ghost 16, adrenaline gts, glycerin]
+  ASICS: [asics, gel-kayano, gel-nimbus, novablast]
+  Hoka: [hoka, hoka one one, clifton, bondi]
+  New Balance: [new balance, fresh foam]
+  Saucony: [saucony, kinvara, endorphin speed, endorphin pro]
+  On: {match_name: false, aliases: [on running, on cloud, cloudmonster, cloudsurfer]}
+  Mizuno: [mizuno, wave rider]
+  Altra: [altra, altra torin]
+
+crm_software:
+  Salesforce: [salesforce, sales cloud]
+  HubSpot: [hubspot]
+  Zoho: [zoho, zoho crm]
+  Pipedrive: [pipedrive]
+  Microsoft: [dynamics 365, microsoft dynamics]
+  Monday.com: [monday.com, monday sales crm]
+  Freshworks: [freshsales, freshworks]
+  Zendesk: [zendesk sell, zendesk]
+  Insightly: [insightly]
+  Copper: {match_name: false, aliases: [copper crm]}
+
+project_management:
+  Asana: [asana]
+  Trello: [trello]
+  Jira: [jira]
+  Monday.com: [monday.com]
+  ClickUp: [clickup]
+  Notion: {match_name: false, aliases: [{cs: Notion}, notion.so]}
+  Basecamp: [basecamp]
+  Wrike: [wrike]
+  Smartsheet: [smartsheet]
+  Microsoft: [microsoft project, ms project, microsoft planner]
+  Todoist: [todoist]
+
+vpns:
+  NordVPN: [nordvpn, nord vpn]
+  ExpressVPN: [expressvpn, express vpn]
+  Surfshark: [surfshark]
+  Proton VPN: [proton vpn, protonvpn]
+  CyberGhost: [cyberghost]
+  Private Internet Access: [private internet access, pia vpn]
+  Mullvad: [mullvad]
+  IPVanish: [ipvanish]
+  Windscribe: [windscribe]
+  TunnelBear: [tunnelbear]
+  Cloudflare: [cloudflare warp, 1.1.1.1]
+
+headphones:
+  Sony: [sony, wh-1000xm4, wh-1000xm5, wf-1000xm5]
+  Bose: [bose, quietcomfort]
+  Apple: [airpods, airpods pro, airpods max, beats studio, beats fit pro, powerbeats]
+  Samsung: [galaxy buds]
+  Sennheiser: [sennheiser, momentum 4]
+  JBL: [jbl]
+  Audio-Technica: [audio-technica, audio technica, ath-m50x]
+  Jabra: [jabra]
+  Anker: [anker, soundcore]
+  Beyerdynamic: [beyerdynamic]
+  boAt: {match_name: false, aliases: [{cs: boAt}, boat airdopes, boat rockerz]}
+  Skullcandy: [skullcandy]
+
+coffee_makers:
+  Breville: [breville]
+  De'Longhi: [delonghi, de'longhi, de longhi]
+  Keurig: [keurig]
+  Nespresso: [nespresso]
+  Cuisinart: [cuisinart]
+  Mr. Coffee: [mr. coffee, mr coffee]
+  Ninja: {match_name: false, aliases: [{cs: Ninja}, ninja coffee, ninja specialty]}
+  Hamilton Beach: [hamilton beach]
+  Technivorm Moccamaster: [moccamaster, technivorm]
+  Philips: [philips, saeco]
+  Gaggia: [gaggia]
+  Bialetti: [bialetti]
+
+smartphones:
+  Apple: [iphone]
+  Samsung: [samsung, galaxy s23, galaxy s24, galaxy a54, galaxy z fold, galaxy z flip]
+  Google: [pixel 7, pixel 8, google pixel]
+  OnePlus: [oneplus, one plus]
+  Xiaomi: [xiaomi, redmi, poco]
+  Motorola: [motorola, moto g, moto edge]
+  Oppo: [oppo]
+  Vivo: [vivo]
+  Realme: [realme]
+  Nothing: {match_name: false, aliases: [nothing phone]}
+  Huawei: [huawei]
+  Sony: [xperia]
+
+graphics_cards:
+  NVIDIA: [nvidia, geforce, rtx, gtx]
+  AMD: [amd, radeon]
+  Intel: [intel arc]
+  ASUS: [asus, rog strix, tuf gaming]
+  MSI: [msi]
+  Gigabyte: [gigabyte, aorus]
+  EVGA: [evga]
+  Zotac: [zotac]
+  Sapphire: [sapphire nitro, sapphire pulse]
+  PNY: [pny]
+
+cpus:
+  Intel: [intel, core i3, core i5, core i7, core i9, core ultra]
+  AMD: [amd, ryzen, threadripper]
+  Apple: [apple m1, apple m2, apple m3, apple silicon]
+  Qualcomm: [snapdragon]
+  MediaTek: [mediatek, dimensity]
+  Arm: {match_name: false, aliases: [{cs: ARM}, arm cortex]}
+
+monitors:
+  Dell: [dell, alienware]
+  LG: [{cs: LG}, ultragear, ultrafine]
+  Samsung: [samsung, odyssey g7, odyssey g9, odyssey oled]
+  ASUS: [asus, rog swift, proart, tuf gaming]
+  Acer: [acer, acer predator, acer nitro]
+  BenQ: [benq, zowie]
+  AOC: [{cs: AOC}]
+  MSI: [msi]
+  ViewSonic: [viewsonic]
+  Gigabyte: [gigabyte, aorus]
+  HP: [hp, hp omen]
+
+cameras:
+  Canon: [canon, eos r]
+  Nikon: [nikon]
+  Sony: [sony, alpha a7, a7 iv, zv-e10]
+  Fujifilm: [fujifilm, fuji x-t5, x100v]
+  Panasonic: [panasonic, lumix]
+  GoPro: [gopro]
+  DJI: [dji, osmo]
+  Olympus: [olympus, om system]
+  Leica: [leica]
+  Insta360: [insta360]
+
+cars:
+  Toyota: [toyota, camry, corolla, rav4, prius]
+  Honda: [honda, civic, accord, cr-v]
+  Ford: [ford, f-150, mustang]
+  Tesla: [tesla, model 3, model y]
+  Hyundai: [hyundai, tucson, ioniq]
+  Kia: [kia]
+  Mazda: [mazda, cx-5]
+  BMW: [bmw]
+  Mercedes-Benz: [mercedes, mercedes-benz]
+  Volkswagen: [volkswagen, vw golf]
+  Subaru: [subaru]
+  Chevrolet: [chevrolet, chevy]
+  Nissan: [nissan]
+
+routers:
+  TP-Link: [tp-link, tplink, tp-link deco, tp-link archer]
+  Netgear: [netgear, nighthawk, orbi]
+  ASUS: [asus, rt-ax86u, zenwifi]
+  Linksys: [linksys, velop]
+  Google: [google nest wifi, nest wifi, google wifi]
+  Amazon: [eero]
+  Ubiquiti: [ubiquiti, unifi, amplifi]
+  MikroTik: [mikrotik]
+  D-Link: [d-link, dlink]
+  Synology: [synology]
+
+tablets:
+  Apple: [ipad, ipad air, ipad pro, ipad mini]
+  Samsung: [samsung, galaxy tab]
+  Microsoft: [surface pro, surface go]
+  Amazon: [fire hd, kindle fire, fire tablet]
+  Lenovo: [lenovo, tab p11, tab m10]
+  Xiaomi: [xiaomi, xiaomi pad, redmi pad]
+  OnePlus: [oneplus pad]
+  Google: [pixel tablet]
+  Huawei: [huawei, matepad]
+
+ai_assistants:
+  OpenAI: [chatgpt, chat gpt, gpt-4, gpt-3.5, openai]
+  Google: [gemini, bard]
+  Anthropic: [claude, anthropic]
+  Microsoft: [copilot, bing chat]
+  Perplexity: {match_name: false, aliases: [{cs: Perplexity}, perplexity ai, perplexity.ai]}
+  Meta: {match_name: false, aliases: [{cs: Meta}, llama, meta ai]}
+  Mistral: [mistral]
+  Jasper: [jasper ai]
+  Grammarly: [grammarly]
+  Character.AI: [character.ai, character ai]

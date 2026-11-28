@@ -1,0 +1,91 @@
+version: 2
+
+models:
+  - name: int_wildchat__commercial_turns
+    description: >
+      Grain: one row per English user message (conversation_id × turn_index) of a
+      conversation in the analysis window, tagged by the commercial-intent rules.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [conversation_id, turn_index]
+    columns:
+      - name: conversation_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_wildchat__conversations')
+                field: conversation_id
+      - name: turn_index
+        description: Position of the message in its conversation; user messages are odd.
+        data_tests: [not_null]
+      - name: is_first_message
+        description: The conversation's opening message, which stands alone without context.
+      - name: intent_rules
+        description: Intent rules whose pattern matches, before the length limit and exclusions.
+      - name: exclude_rules
+        description: Exclusion rules whose pattern matches.
+      - name: keyword_categories
+        description: Categories whose keywords match, whether or not the message is commercial.
+      - name: is_commercial
+        description: At most wildchat_intent_max_words words, an intent rule matches, no exclusion does.
+        data_tests: [not_null]
+      - name: categories
+        description: keyword_categories of a commercial message; empty otherwise.
+      - name: category
+        description: The one category of a commercial message that matched exactly one; else null.
+      - name: user_turn_rank
+        description: Fixed pseudo-random rank of the message among the same user's English messages.
+      - name: in_user_cap
+        description: user_turn_rank <= wildchat_user_turn_cap; the population for per-user samples.
+        data_tests: [not_null]
+      - name: rules_version
+        description: First 12 hex characters of the SHA-256 of intent_rules.yaml.
+        data_tests: [not_null]
+
+  - name: int_wildchat__brand_mentions
+    description: >
+      Grain: one row per assistant reply (conversation_id × turn_index) to a commercial
+      user message in exactly one category, × each tracked brand of that category.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [conversation_id, turn_index, brand]
+    columns:
+      - name: question_turn_index
+        description: turn_index of the user message this reply answers (always turn_index − 1).
+      - name: category
+        data_tests: [not_null]
+      - name: brand
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('brands')
+                field: brand
+      - name: mentioned
+        description: The reply names the brand or one of its aliases (whole-word match).
+        data_tests: [not_null]
+
+  - name: int_wildchat__prompt_candidates
+    description: >
+      Grain: one row per conversation whose opening message passes the SPEC §8.5
+      filters; session 6 draws the panel prompts from these at random. No text is
+      stored here: join stg_wildchat__turns (turn_index = 1) to read it.
+    columns:
+      - name: conversation_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_wildchat__commercial_turns')
+                field: conversation_id
+      - name: category
+        data_tests: [not_null]
+      - name: n_words
+        description: Between 5 and 40.
+      - name: draw_key
+        description: Fixed pseudo-random key; drawing in this order makes the draw reproducible.
+

@@ -1,4 +1,5 @@
-.PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat collector-build collector-lint deploy invoke
+.PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
+	seeds seeds-check collector-build collector-lint deploy invoke
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -49,8 +50,16 @@ load-wildchat:
 	    --select raw/wildchat_conversations --partition $$f || exit 1; \
 	done
 
+# brands.csv and wildchat_intent_rules.csv are generated from collector/brands.yaml and
+# dbt/rules/intent_rules.yaml; seeds-check fails if either is stale (SPEC §6).
+seeds:
+	$(BIN)/python scripts/build_seeds.py
+
+seeds-check:
+	$(BIN)/python scripts/build_seeds.py --check
+
 # Offline checks that need neither Docker nor a database.
-validate:
+validate: seeds-check
 	docker compose config --quiet
 	$(ENV) $(BIN)/dagster definitions validate -m orchestration.definitions
 	$(DBT) parse --profiles-dir .

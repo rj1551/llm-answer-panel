@@ -1,0 +1,36 @@
+version: 2
+
+seeds:
+  - name: wildchat_intent_rules
+    description: >
+      Generated from dbt/rules/intent_rules.yaml by `make seeds`; never edit by hand.
+      Grain: one row per rule. Patterns are RE2, run on lowercased user messages.
+    config:
+      column_types: {rule_id: String, rule_type: String, category: String, pattern: String,
+                     rules_version: String}
+    columns:
+      - name: rule_id
+        data_tests: [unique, not_null]
+      - name: rule_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [intent, exclude, category]
+      - name: pattern
+        data_tests: [not_null]
+
+  - name: brands
+    description: >
+      Generated from collector/brands.yaml by `make seeds`; never edit by hand.
+      Grain: one row per (category, brand, alias). `pattern` is the RE2 whole-word match.
+    config:
+      column_types: {category: String, brand: String, alias: String, case_sensitive: Bool,
+                     pattern: String}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [category, brand, alias, case_sensitive]
+    columns:
+      - name: pattern
+        data_tests: [not_null]
+
