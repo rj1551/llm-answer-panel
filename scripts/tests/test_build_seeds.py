@@ -79,10 +79,10 @@ def tag(text: str) -> tuple[bool, list[str]]:
     ("text", "commercial", "categories"),
     [
         ("What laptop should I buy for college?", True, ["laptops"]),
-        ("suggest me best earbuds for calling under 1000rs", True, ["headphones"]),
-        ("Which VPN do you recommend for streaming?", True, ["vpns"]),
+        ("suggest me best earbuds for calling under 1000rs", True, []),  # not a panel category
+        ("Which GPU do you recommend for 1440p gaming?", True, ["graphics_cards"]),
         ("Pixel 8 or iPhone 15, which is better for photos?", True, ["smartphones"]),
-        ("Is a Breville espresso machine worth the money?", True, ["coffee_makers"]),
+        ("What is the most reliable used car under $15,000?", True, ["cars"]),
         ("What is the best software for editing video", True, []),
         ("Write an Amazon listing for my wireless earbuds, the best for running.", False, []),
         ("Suggest a brand name for my running shoe company", False, []),

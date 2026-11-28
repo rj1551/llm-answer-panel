@@ -52,22 +52,9 @@ exclude:
   # Investments are not products (LABELING.md).
   investments: '\bstocks?\b|\bcrypto\w*\b|\bbitcoin\b|\bshares\b'
 
-# Shortlist categories (SPEC §12) first, then wider candidates added in session 5
-# because the shortlist turned out thin in WildChat (DECISIONS.md).
+# The four panel categories (SPEC §12), chosen in session 5 from the candidate counts.
 categories:
   laptops: '\b(?:laptops?|notebook computers?|macbooks?|chromebooks?|ultrabooks?|thinkpads?)\b'
-  running_shoes: '\b(?:running|jogging|marathon|trail|racing) (?:shoes?|sneakers|trainers)\b'
-  crm_software: '\bcrms?\b|\bcustomer relationship management\b'
-  project_management: '\bproject management (?:software|tools?|apps?|platforms?|systems?)\b|\b(?:task|team) management (?:software|tools?|apps?)\b'
-  vpns: '\bvpns?\b|\bvirtual private networks?\b'
-  headphones: '\b(?:headphones|earbuds|earphones|ear buds|headsets?|iems?)\b'
-  coffee_makers: '\b(?:coffee|espresso|drip|pour[- ]over) ?(?:makers?|machines?|brewers?)\b|\b(?:french press|moka pot|aeropress)\b'
   smartphones: '\b(?:smart ?phones?|cell ?phones?|mobile phones?|android phones?|iphones?)\b|\bphones? (?:under|for|with)\b|\b(?:buy|recommend|suggest|best|good|which|new|budget|cheap) (?:\S+ ){0,2}phones?\b'
   graphics_cards: '\b(?:gpus?|graphics cards?|video cards?)\b|\b(?:rtx|gtx) ?\d{4}\b|\brx ?\d{4}\b'
-  cpus: '\b(?:cpus?|processors?)\b|\bryzen\b|\bintel core\b'
-  monitors: '\b(?:monitors?|displays?) (?:for|under|with|to buy)\b|\b(?:gaming|4k|ultrawide|1440p|144hz|240hz|oled|ips) monitors?\b|\b(?:buy|recommend|suggest|best|good|which) (?:\S+ ){0,2}monitors?\b'
-  cameras: '\b(?:cameras?|dslrs?|mirrorless)\b'
   cars: '\b(?:cars?|suvs?|sedans?|hatchbacks?|electric vehicles?|evs)\b'
-  routers: '\b(?:wi-?fi |mesh |wireless )?routers?\b|\bmesh (?:wi-?fi|system)\b'
-  tablets: '\b(?:tablets?|ipads?)\b'
-  ai_assistants: '\b(?:ai (?:tools?|assistants?|chatbots?|writing tools?)|chatbots?|llms?)\b'

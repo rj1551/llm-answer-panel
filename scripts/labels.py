@@ -29,11 +29,7 @@ SALT = 20261128
 SAMPLE_COLUMNS = ["sample_id", "conversation_id", "turn_index", "stratum", "stratum_size",
                   "rules_version"]
 LABEL_COLUMNS = ["sample_id", "is_commercial", "category", "note"]
-CATEGORIES = {
-    "laptops", "running_shoes", "crm_software", "project_management", "vpns", "headphones",
-    "coffee_makers", "smartphones", "graphics_cards", "cpus", "monitors", "cameras", "cars",
-    "routers", "tablets", "ai_assistants", "other",
-}
+CATEGORIES = {"laptops", "cars", "graphics_cards", "smartphones", "other"}
 
 
 csv.field_size_limit(sys.maxsize)  # a few pasted messages exceed csv's 128 KB default

@@ -37,10 +37,8 @@ label what this message itself asks.
 
 When `is_commercial = yes`, write the one category the person is shopping in:
 
-`laptops`, `running_shoes`, `crm_software`, `project_management`, `vpns`,
-`headphones`, `coffee_makers`, `smartphones`, `graphics_cards`, `cpus`, `monitors`,
-`cameras`, `cars`, `routers`, `tablets`, `ai_assistants`, or `other` for any
-product outside these.
+`laptops`, `cars`, `graphics_cards`, `smartphones`, or `other` for any product
+outside these four (headphones, cameras, software, gifts, …).
 
 If a message spans several, pick the product the question is mainly about. Leave
 `category` empty when `is_commercial = no`.
@@ -51,11 +49,11 @@ If a message spans several, pick the product the question is mainly about. Leave
 |---|---|---|
 | "Write an Amazon listing for my wireless earbuds." | no | A writing task about a product, not a choice |
 | "My laptop overheats when gaming, what should I do?" | no | Help with a product they own; becomes **yes** if they ask which cooling pad to buy |
-| "Which is better for a beginner, a DSLR or mirrorless camera?" | yes, `cameras` | Choosing between product types still decides a purchase |
-| "Is ChatGPT Plus worth paying for?" | yes, `ai_assistants` | A paid subscription they are deciding on |
+| "Which is better for a beginner, a gaming laptop or a desktop?" | yes, `laptops` | Choosing between product types still decides a purchase |
+| "Is ChatGPT Plus worth paying for?" | yes, `other` | A paid subscription they are deciding on |
 | "Should I learn React or Vue?" | no | A programming choice, not a product or service to buy |
-| "What gift should I buy my dad who likes coffee?" | yes, `other` | A purchase decision; `coffee_makers` only if they ask about a machine |
-| "Which VPN protocol is the most secure?" | no | A technical question; **yes**, `vpns` if they ask which VPN service to use |
+| "What gift should I buy my dad who likes cars?" | yes, `other` | A purchase decision; `cars` only if they ask which car to buy |
+| "What GPU does a game need to run at 60 fps?" | no | A technical question; **yes**, `graphics_cards` if they ask which card to buy |
 
 ## How to fill in the file
 
