@@ -1,0 +1,57 @@
+version: 2
+
+models:
+  - name: stg_wildchat__conversations
+    description: >
+      Grain: one row per WildChat conversation whose last reply falls inside the
+      analysis window (2023-04-09 to 2024-08-31 UTC, SPEC §4).
+    columns:
+      - name: conversation_id
+        description: The first message's turn_identifier (SPEC §5); conversation_hash is not unique.
+        data_tests: [unique, not_null]
+      - name: first_reply_at
+        description: Time of the first assistant reply (user messages carry no time).
+        data_tests: [not_null]
+      - name: last_reply_at
+        description: WildChat's conversation timestamp, the time of the last assistant reply.
+        data_tests: [not_null]
+      - name: n_exchanges
+        description: User-assistant pairs (WildChat's `turn` column).
+      - name: n_messages
+        description: Messages in the conversation, always 2 × n_exchanges.
+      - name: hashed_ip
+        description: Hashed user IP, used to sample per user (SPEC §8).
+        data_tests: [not_null]
+      - name: country
+        description: Null for about 0.4% of conversations.
+
+  - name: stg_wildchat__turns
+    description: >
+      Grain: one row per message (conversation_id × turn_index) of a conversation in
+      stg_wildchat__conversations. A turn is one message, user or assistant.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [conversation_id, turn_index]
+    columns:
+      - name: conversation_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_wildchat__conversations')
+                field: conversation_id
+      - name: turn_index
+        description: 1-based position of the message in the conversation.
+        data_tests: [not_null]
+      - name: exchange_index
+        description: 1-based user-assistant pair; a user message and its reply share it.
+      - name: role
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [user, assistant]
+      - name: content
+        description: Message text; can be an empty string (about 1.6% of conversations have one).
+      - name: replied_at
+        description: Null on user messages, set on assistant messages.

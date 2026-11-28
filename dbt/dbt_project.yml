@@ -10,6 +10,12 @@ macro-paths: ["macros"]
 target-path: target
 clean-targets: ["target", "dbt_packages"]
 
+vars:
+  # WildChat analysis window (SPEC §4): bot-like traffic starts mid-September 2024.
+  # Compared with the conversation's last reply time, in UTC; the end is exclusive.
+  wildchat_window_start: "2023-04-09"
+  wildchat_window_end: "2024-09-01"
+
 models:
   llm_answer_panel:
     # SPEC §6: every model is a plain table, rebuilt in full on each build.

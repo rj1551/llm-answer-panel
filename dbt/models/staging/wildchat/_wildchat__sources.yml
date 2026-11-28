@@ -1,0 +1,12 @@
+version: 2
+
+sources:
+  # Source name "raw" + table name gives the Dagster key raw/wildchat_conversations,
+  # so the staging models hang off the loading asset in the lineage graph.
+  - name: raw
+    schema: raw
+    tables:
+      - name: wildchat_conversations
+        description: >
+          WildChat-4.8M (allenai, ODC-BY), loaded by the Dagster asset of the same name.
+          One row per conversation; `conversation` holds the messages as an array.

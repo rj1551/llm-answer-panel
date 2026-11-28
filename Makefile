@@ -1,4 +1,4 @@
-.PHONY: install up dagster down dbt-debug test test-live lint validate load-wildchat collector-build collector-lint deploy invoke
+.PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat collector-build collector-lint deploy invoke
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -27,6 +27,10 @@ down:
 
 dbt-debug:
 	$(DBT) debug --profiles-dir .
+
+# Build every dbt model and run its tests (WildChat turns take about 4 minutes).
+build:
+	$(DBT) build --profiles-dir .
 
 test:
 	$(BIN)/pytest -q

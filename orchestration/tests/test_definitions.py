@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from dagster import AssetKey
 
 from orchestration.definitions import defs
 from orchestration.resources import clickhouse_from_env
@@ -9,6 +10,20 @@ from orchestration.resources import clickhouse_from_env
 def test_definitions_load():
     defs.resolve_all_job_defs()
     assert "clickhouse" in defs.resources
+
+
+def test_dbt_staging_models_hang_off_the_wildchat_load():
+    graph = defs.resolve_asset_graph()
+    raw = AssetKey(["raw", "wildchat_conversations"])
+    conversations = AssetKey("stg_wildchat__conversations")
+    turns = AssetKey("stg_wildchat__turns")
+    assert raw in graph.get(conversations).parent_keys
+    assert raw in graph.get(turns).parent_keys
+    # Every model carries asset checks from its dbt tests (CLAUDE.md: tests on the grain).
+    checked = {c.asset_key for c in graph.asset_check_keys}
+    assert {conversations, turns} <= checked
+    turn_checks = {c.name for c in graph.asset_check_keys if c.asset_key == turns}
+    assert "unique_combination_stg_wildchat__turns_conversation_id__turn_index" in turn_checks
 
 
 @pytest.mark.skipif(
