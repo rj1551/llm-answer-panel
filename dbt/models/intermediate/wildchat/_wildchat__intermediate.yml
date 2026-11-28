@@ -89,3 +89,13 @@ models:
       - name: draw_key
         description: Fixed pseudo-random key; drawing in this order makes the draw reproducible.
 
+  - name: int_wildchat__labeled_turns
+    description: >
+      Grain: one row per message in the hand-labeling sample, with your label and the
+      current rules' tags side by side.
+    columns:
+      - name: sample_id
+        data_tests: [unique, not_null]
+      - name: rule_is_commercial
+        description: The current rules' tag; can differ from `stratum` after the rules change.
+        data_tests: [not_null]

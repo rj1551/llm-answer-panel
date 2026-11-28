@@ -1,5 +1,5 @@
 .PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
-	seeds seeds-check collector-build collector-lint deploy invoke
+	seeds seeds-check label-sample label-import score-rules collector-build collector-lint deploy invoke
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -57,6 +57,18 @@ seeds:
 
 seeds-check:
 	$(BIN)/python scripts/build_seeds.py --check
+
+# Hand-labeling (LABELING.md). label-sample freezes the 200-message sample once and
+# writes data/labeling/wildchat_labels.csv; you fill in the labels, never Claude Code.
+label-sample:
+	$(BIN)/python scripts/labels.py draw
+
+label-import:
+	$(BIN)/python scripts/labels.py import
+	$(DBT) build --profiles-dir . --select wildchat_label_sample wildchat_intent_labels int_wildchat__labeled_turns
+
+score-rules:
+	$(ENV) $(BIN)/python analysis/score_intent_rules.py
 
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check

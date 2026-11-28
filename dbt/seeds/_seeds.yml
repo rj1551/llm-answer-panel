@@ -34,3 +34,45 @@ seeds:
       - name: pattern
         data_tests: [not_null]
 
+  - name: wildchat_label_sample
+    description: >
+      The frozen hand-labeling sample, written once by `make label-sample` (SPEC §8).
+      Grain: one row per sampled user message. Ids only, never message text.
+      `stratum_size` is the stratum's population when drawn, the weight for recall.
+    config:
+      column_types: {sample_id: UInt32, conversation_id: Int64, turn_index: UInt32,
+                     stratum: String, stratum_size: UInt64, rules_version: String}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [conversation_id, turn_index]
+    columns:
+      - name: sample_id
+        data_tests: [unique, not_null]
+      - name: stratum
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [tagged, untagged]
+
+  - name: wildchat_intent_labels
+    description: >
+      Your hand labels, copied by `make label-import` from data/labeling/ (LABELING.md).
+      Claude Code never writes a label. Grain: one row per labeled sample message.
+    config:
+      column_types: {sample_id: UInt32, is_commercial: String, category: String,
+                     note: String}
+    columns:
+      - name: sample_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('wildchat_label_sample')
+                field: sample_id
+      - name: is_commercial
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['yes', 'no']

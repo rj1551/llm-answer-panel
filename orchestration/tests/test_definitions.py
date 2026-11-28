@@ -40,5 +40,7 @@ def test_session_5_models_and_seeds_carry_checks():
     graph = defs.resolve_asset_graph()
     checked = {c.asset_key for c in graph.asset_check_keys}
     for name in ["int_wildchat__commercial_turns", "int_wildchat__brand_mentions",
-                 "int_wildchat__prompt_candidates", "brands", "wildchat_intent_rules"]:
+                 "int_wildchat__prompt_candidates", "int_wildchat__labeled_turns",
+                 "brands", "wildchat_intent_rules", "wildchat_label_sample",
+                 "wildchat_intent_labels"]:
         assert AssetKey(name) in checked, name

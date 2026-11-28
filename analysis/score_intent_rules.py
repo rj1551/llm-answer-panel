@@ -1,0 +1,168 @@
+"""Score the commercial-intent rules against your hand labels (SPEC §8).
+
+    python analysis/score_intent_rules.py      # or: make score-rules
+
+Reads analytics.int_wildchat__labeled_turns. The sample is stratified (100 messages the
+rules tagged, 100 they didn't), but the untagged stratum stands for about a thousand
+times more messages, so every count is weighted by stratum_size / labeled-in-stratum.
+Unweighted recall would be badly inflated.
+
+Intervals: each stratum's four cells (tagged or not × labeled commercial or not) get a
+Dirichlet posterior with a Jeffreys prior (0.5 per cell); each draw is scaled to the
+stratum's population and the metrics are recomputed. The 2.5th and 97.5th percentiles
+are the 95% interval. That works with zero counts, and for rules changed after the draw.
+"""
+
+import math
+import random
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PRECISION_TARGET = 0.8  # SPEC §8: below this, revise the rules before reporting
+DRAWS = 20_000
+
+
+@dataclass(frozen=True)
+class Labeled:
+    stratum: str
+    stratum_size: int
+    tagged: bool  # what the current rules say
+    commercial: bool  # your label
+
+
+def _cells(rows: list[Labeled]) -> dict[str, dict]:
+    """Per stratum: population size and labeled counts of (tagged, commercial)."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        s = out.setdefault(r.stratum, {"size": r.stratum_size, "counts": {}})
+        key = (r.tagged, r.commercial)
+        s["counts"][key] = s["counts"].get(key, 0) + 1
+    return out
+
+
+KEYS = [(True, True), (True, False), (False, True), (False, False)]
+
+
+def _metrics(pop: dict[tuple[bool, bool], float]) -> dict[str, float]:
+    tp, fp, fn = pop[(True, True)], pop[(True, False)], pop[(False, True)]
+    total = sum(pop.values())
+    return {
+        "precision": tp / (tp + fp) if tp + fp else float("nan"),
+        "recall": tp / (tp + fn) if tp + fn else float("nan"),
+        "commercial_share": (tp + fn) / total if total else float("nan"),
+    }
+
+
+def point_estimates(rows: list[Labeled]) -> dict[str, float]:
+    """Design-weighted estimates: each stratum's counts scaled to its population."""
+    pop = dict.fromkeys(KEYS, 0.0)
+    for s in _cells(rows).values():
+        n = sum(s["counts"].values())
+        for k in KEYS:
+            pop[k] += s["size"] * s["counts"].get(k, 0) / n
+    return _metrics(pop)
+
+
+def naive_estimates(rows: list[Labeled]) -> dict[str, float]:
+    """Unweighted, as if the 200 were a simple random sample: shown only for contrast."""
+    pop = dict.fromkeys(KEYS, 0.0)
+    for r in rows:
+        pop[(r.tagged, r.commercial)] += 1
+    return _metrics(pop)
+
+
+def _percentile(sorted_values: list[float], q: float) -> float:
+    i = min(len(sorted_values) - 1, max(0, round(q * (len(sorted_values) - 1))))
+    return sorted_values[i]
+
+
+def intervals(rows: list[Labeled], draws: int = DRAWS, seed: int = 0) -> dict[str, tuple]:
+    rng = random.Random(seed)
+    strata = list(_cells(rows).values())
+    samples: dict[str, list[float]] = {"precision": [], "recall": [], "commercial_share": []}
+    for _ in range(draws):
+        pop = dict.fromkeys(KEYS, 0.0)
+        for s in strata:
+            g = [rng.gammavariate(s["counts"].get(k, 0) + 0.5, 1.0) for k in KEYS]
+            total = sum(g)
+            for k, x in zip(KEYS, g):
+                pop[k] += s["size"] * x / total
+        for name, value in _metrics(pop).items():
+            if not math.isnan(value):
+                samples[name].append(value)
+    out = {}
+    for name, values in samples.items():
+        values.sort()
+        out[name] = (_percentile(values, 0.025), _percentile(values, 0.975)) if values else None
+    return out
+
+
+def _load() -> tuple[list[Labeled], list[dict], dict]:
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+    from orchestration.resources import clickhouse_from_env
+
+    client = clickhouse_from_env().get_client()
+    result = client.query(
+        """
+        select stratum, stratum_size, rule_is_commercial, label_is_commercial,
+               rule_category, label_category, rules_version, sampled_rules_version
+        from analytics.int_wildchat__labeled_turns
+        where is_labeled
+        """
+    ).named_results()
+    raw = list(result)
+    rows = [Labeled(r["stratum"], r["stratum_size"], r["rule_is_commercial"],
+                    r["label_is_commercial"]) for r in raw]
+    total = client.query("select count() from analytics.int_wildchat__labeled_turns").result_rows
+    return rows, raw, {"sample": total[0][0]}
+
+
+def _fmt(x: float) -> str:
+    return "  n/a" if math.isnan(x) else f"{x:5.3f}"
+
+
+def main() -> int:
+    rows, raw, info = _load()
+    if not rows:
+        print("No labels yet: label data/labeling/wildchat_labels.csv, then `make label-import`.")
+        return 1
+    versions = {(r["rules_version"], r["sampled_rules_version"]) for r in raw}
+    print(f"Labeled {len(rows)} of {info['sample']} sampled messages.")
+    for current, sampled in versions:
+        if current != sampled:
+            print(f"Note: rules changed since the draw ({sampled} -> {current}). The weights "
+                  "still hold, but rules tuned on these labels will score optimistically.")
+    by_stratum = _cells(rows)
+    for name, s in sorted(by_stratum.items()):
+        n = sum(s["counts"].values())
+        pos = s["counts"].get((True, True), 0) + s["counts"].get((False, True), 0)
+        print(f"  {name:9s} population {s['size']:>8,}  labeled {n:>3}  commercial {pos:>3}")
+
+    point, naive, ci = point_estimates(rows), naive_estimates(rows), intervals(rows)
+    print("\nmetric             weighted  95% interval     unweighted (wrong, for contrast)")
+    for name in ["precision", "recall", "commercial_share"]:
+        lo, hi = ci[name] if ci[name] else (float("nan"), float("nan"))
+        print(f"  {name:16s} {_fmt(point[name])}    [{_fmt(lo)}, {_fmt(hi)}]   {_fmt(naive[name])}")
+
+    # Category: among messages that both you and the rules call commercial.
+    both = [r for r in raw if r["rule_is_commercial"] and r["label_is_commercial"]]
+    if both:
+        agree = sum(r["rule_category"] == r["label_category"] for r in both)
+        print(f"\nCategory agrees on {agree} of {len(both)} messages both call commercial "
+              "(rules leave category empty when zero or several match).")
+        for r in both:
+            if r["rule_category"] != r["label_category"]:
+                print(f"  rules {r['rule_category'] or '-'!s:16s} label {r['label_category']}")
+
+    if point["precision"] < PRECISION_TARGET:  # False when NaN
+        print(f"\nPrecision is under {PRECISION_TARGET}: revise the rules before reporting "
+              "the finding (SPEC §8).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
