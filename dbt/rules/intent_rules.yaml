@@ -19,7 +19,8 @@ nouns:
   - '(?:running |trail |athletic )?shoes|sneakers|trainers'
   - 'crms?|vpns?|headphones|earbuds|earphones|headsets?|speakers?'
   - 'coffee ?(?:makers?|machines?|grinders?)|espresso machines?'
-  - 'smartphones?|phones?|iphones?|cameras?|tvs?|televisions?|cars?|bikes?'
+  - 'smartphones?|phones?|iphones?|cameras?|tvs?|televisions?|cars?|suvs?|sedans?|evs|bikes?'
+  - 'ai tools?|chatbots?|ai assistants?'
 
 intent:
   recommend_noun: '\b(?:recommend|recommendations?|suggest|suggestions?)\b[^.?!\n]{0,40}\b{N}\b'
@@ -30,6 +31,9 @@ intent:
   worth_buying: '\bworth (?:buying|purchasing|the money|the price|getting)\b'
   compare_which: '\b(?:vs\.?|versus|compared to|or)\b[^.?!\n]{0,40}\b(?:which|what)\b[^.?!\n]{0,20}\b(?:better|best|buy|get|choose|pick|recommend)\b'
   alternatives_to: '\b(?:alternatives?|competitors?) (?:to|for)\b[^.?!\n]{0,40}\b{N}\b|\b{N}\b[^.?!\n]{0,40}\b(?:alternatives?|competitors?) (?:to|for)\b'
+  # Looser pair rules (session 5, round 2): an ask word near a buyable noun, either order.
+  ask_near_noun: '\b(?:best|better|good|top|cheap\w*|budget|affordable|recommend\w*|suggest\w*|buy|buying|purchase|worth|which|compare|comparison|vs\.?|versus|alternatives?)\b[^.?!\n]{0,40}\b{N}\b'
+  noun_near_ask: '\b{N}\b[^.?!\n]{0,40}\b(?:to buy|worth it|worth buying|recommend\w*|suggest\w*|vs\.?|versus|under \$?\d|for under|less than \$?\d|below \$?\d)'
   shopping_for: '\b(?:looking for|in the market for|shopping for|want to buy|planning to buy|need to buy|thinking of buying|thinking about buying) (?:a|an|some|new|the)\b(?: \S+){0,4} {N}\b'
 
 exclude:
@@ -37,6 +41,14 @@ exclude:
   task_opener: '^\s*(?:please\s+|can you\s+|could you\s+)?(?:write|rewrite|re-write|rephrase|paraphrase|translate|summari[sz]e|generate|create|make|continue|compose|draft|edit|proofread|correct|improve|act as|pretend|imagine|roleplay|role-play|you are|i want you to|fix|design|give me (?:a|an) (?:story|poem|essay|article|script))\b'
   naming_task: '^\s*(?:suggest|give me|list)\b[^.?!\n]{0,20}\b(?:names?|titles?|girls?|boys?|characters?|ideas?)\b|\b(?:brand|business|company|product|domain|channel|store|shop|app) names?\b'
   quiz_question: '\bwhich of the following\b|\bwhich (?:describes|statement)\b'
+  # Writing tasks that sit mid-message rather than at the start.
+  content_task: '\b(?:blog|seo|article|captions?|slogans?|taglines?|ad copy|amazon listing|product descriptions?|youtube (?:title|video|channel|script)|cover letter|essay)\b'
+  # Maths word problems and finance about a purchase, not a choice of product.
+  word_problem: '\b(?:regular price|sale price|original price|\d+ ?% off|interest rate|monthly payments?|depreciat\w*|loan)\b'
+  # Help with something already owned.
+  troubleshooting: '\b(?:not working|does ?n.?t (?:turn on|work|start)|won.?t (?:turn on|start|boot)|overheat\w*|how (?:do|can|to) (?:i )?(?:fix|connect|clean|reset|install|repair))\b'
+  # Cars, phones and gear inside video games.
+  in_game: '\b(?:forza|gta|minecraft|roblox|fortnite|need for speed|gran turismo|in[- ]game)\b'
   # Investments are not products (LABELING.md).
   investments: '\bstocks?\b|\bcrypto\w*\b|\bbitcoin\b|\bshares\b'
 
