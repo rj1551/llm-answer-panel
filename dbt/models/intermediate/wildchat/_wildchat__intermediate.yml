@@ -70,18 +70,28 @@ models:
 
   - name: int_wildchat__prompt_candidates
     description: >
-      Grain: one row per conversation whose opening message passes the SPEC §8.5
-      filters; session 6 draws the panel prompts from these at random. No text is
-      stored here: join stg_wildchat__turns (turn_index = 1) to read it.
+      Grain: one row per user message (conversation_id × turn_index) that passes the
+      SPEC §8.5 filters, opening or later; session 6 draws the panel prompts from these
+      at random. No text is stored here: join stg_wildchat__turns to read it.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [conversation_id, turn_index]
+      - unique_combination:
+          arguments:
+            columns: [category, hashed_ip]
     columns:
       - name: conversation_id
         data_tests:
-          - unique
           - not_null
           - relationships:
               arguments:
                 to: ref('int_wildchat__commercial_turns')
                 field: conversation_id
+      - name: turn_index
+        data_tests: [not_null]
+      - name: is_first_message
+        description: The conversation's opening message; later ones passed the stand-alone filter.
       - name: category
         data_tests: [not_null]
       - name: n_words
