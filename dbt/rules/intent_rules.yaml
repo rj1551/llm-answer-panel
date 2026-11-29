@@ -4,6 +4,8 @@
 #
 # Patterns are RE2 regexes (ClickHouse `match`), run on the lowercased message.
 # `{N}` stands for the `nouns` alternation below: things people buy or subscribe to.
+# `{P}` stands for `product_nouns`: physical products only, for the loosest rules, where
+# generic words (tools, services, software, apps) mostly matched non-shopping questions.
 #
 # A user turn is tagged commercial when it
 #   1. has at most `wildchat_intent_max_words` words (dbt var; long turns are pasted
@@ -22,33 +24,40 @@ nouns:
   - 'smartphones?|phones?|iphones?|cameras?|tvs?|televisions?|cars?|suvs?|sedans?|evs|bikes?'
   - 'ai tools?|chatbots?|ai assistants?'
 
+product_nouns:
+  - 'laptops?|macbooks?|chromebooks?|gaming pcs?|desktops?|tablets?|ipads?|monitors?|keyboards?'
+  - 'gpus?|graphics cards?|cpus?|processors?|routers?|headphones|earbuds|headsets?|speakers?'
+  - 'smartphones?|phones?|iphones?|cameras?|tvs?|televisions?|cars?|suvs?|sedans?|evs|bikes?'
+
 intent:
   recommend_noun: '\b(?:recommend|recommendations?|suggest|suggestions?)\b[^.?!\n]{0,40}\b{N}\b'
   noun_recommend: '\b{N}\b[^.?!\n]{0,40}\b(?:do|would|can|could) you (?:recommend|suggest)\b'
   which_noun_should: '\b(?:what|which)\b(?: \S+){0,4} {N} (?:should|would|do|can|could|to) (?:i|we|you|get|buy)\b'
   best_noun_for: '\b(?:best|top|good|great|cheapest|reliable)\b(?: \S+){0,4} {N} (?:for|under|to buy|to get|in 20\d\d|right now|on the market)\b'
-  should_i_buy: '\b(?:should i|should we|where (?:can|do|should) (?:i|we)|where to|what should i|which should i|which one should i|is it worth to) (?:buy|purchase)\b'
+  should_i_buy: '\b(?:should i|should we|what should i|which should i|which one should i|is it worth to) (?:buy|purchase)\b'
   worth_buying: '\bworth (?:buying|purchasing|the money|the price|getting)\b'
   compare_which: '\b(?:vs\.?|versus|compared to|or)\b[^.?!\n]{0,40}\b(?:which|what)\b[^.?!\n]{0,20}\b(?:better|best|buy|get|choose|pick|recommend)\b'
   alternatives_to: '\b(?:alternatives?|competitors?) (?:to|for)\b[^.?!\n]{0,40}\b{N}\b|\b{N}\b[^.?!\n]{0,40}\b(?:alternatives?|competitors?) (?:to|for)\b'
   # Looser pair rules (session 5, round 2): an ask word near a buyable noun, either order.
-  ask_near_noun: '\b(?:best|better|good|top|cheap\w*|budget|affordable|recommend\w*|suggest\w*|buy|buying|purchase|worth|which|compare|comparison|vs\.?|versus|alternatives?)\b[^.?!\n]{0,40}\b{N}\b'
-  noun_near_ask: '\b{N}\b[^.?!\n]{0,40}\b(?:to buy|worth it|worth buying|recommend\w*|suggest\w*|vs\.?|versus|under \$?\d|for under|less than \$?\d|below \$?\d)'
+  ask_near_noun: '\b(?:best|cheap\w*|budget|affordable|recommend\w*|suggest\w*|worth|vs\.?|versus|alternatives?)\b[^.?!\n]{0,40}\b{P}\b'
+  noun_near_ask: '\b{P}\b[^.?!\n]{0,40}\b(?:to buy|worth it|worth buying|recommend\w*|suggest\w*|vs\.?|versus|under \$?\d|for under|less than \$?\d|below \$?\d)'
   shopping_for: '\b(?:looking for|in the market for|shopping for|want to buy|planning to buy|need to buy|thinking of buying|thinking about buying) (?:a|an|some|new|the)\b(?: \S+){0,4} {N}\b'
 
 exclude:
   # Writing, editing and role-play tasks that happen to mention products.
   task_opener: '^\s*(?:please\s+|can you\s+|could you\s+)?(?:write|rewrite|re-write|rephrase|paraphrase|translate|summari[sz]e|generate|create|make|continue|compose|draft|edit|proofread|correct|improve|act as|pretend|imagine|roleplay|role-play|you are|i want you to|fix|design|give me (?:a|an) (?:story|poem|essay|article|script))\b'
   naming_task: '^\s*(?:suggest|give me|list)\b[^.?!\n]{0,20}\b(?:names?|titles?|girls?|boys?|characters?|ideas?)\b|\b(?:brand|business|company|product|domain|channel|store|shop|app) names?\b'
-  quiz_question: '\bwhich of the following\b|\bwhich (?:describes|statement)\b'
+  quiz_question: '\bwhich of the following\b|\bwhich (?:describes|statement|type of)\b|(?:^|\s)[a-d]\) '
   # Writing tasks that sit mid-message rather than at the start.
-  content_task: '\b(?:blog|seo|article|captions?|slogans?|taglines?|ad copy|amazon listing|product descriptions?|youtube (?:title|video|channel|script)|cover letter|essay)\b'
+  content_task: '\b(?:blog|hashtags?|logos?|paragraph|seo|article|captions?|slogans?|taglines?|ad copy|amazon listing|product descriptions?|youtube (?:title|video|channel|script)|cover letter|essay)\b'
   # Maths word problems and finance about a purchase, not a choice of product.
   word_problem: '\b(?:regular price|sale price|original price|\d+ ?% off|interest rate|monthly payments?|depreciat\w*|loan)\b'
   # Help with something already owned.
   troubleshooting: '\b(?:not working|does ?n.?t (?:turn on|work|start)|won.?t (?:turn on|start|boot)|overheat\w*|how (?:do|can|to) (?:i )?(?:fix|connect|clean|reset|install|repair))\b'
   # Cars, phones and gear inside video games.
   in_game: '\b(?:forza|gta|minecraft|roblox|fortnite|need for speed|gran turismo|in[- ]game)\b'
+  # Job applications, and asking which tools or parts a task needs.
+  job_or_task: '\b(?:applying for|job interview|resume|cover letter|salesman)\b|\b(?:tools?|parts?) (?:do|would|will) (?:i|you|we) need\b'
   # Investments are not products (LABELING.md).
   investments: '\bstocks?\b|\bcrypto\w*\b|\bbitcoin\b|\bshares\b'
 

@@ -40,14 +40,15 @@ def _check_pattern(rule_id: str, pattern: str) -> str:
 
 
 def intent_rule_rows(source: bytes) -> list[dict]:
-    """One row per rule; `{N}` is replaced by the noun alternation."""
+    """One row per rule; `{N}` and `{P}` are replaced by the noun alternations."""
     spec = yaml.safe_load(source)
     nouns = "(?:" + "|".join(spec["nouns"]) + ")"
+    products = "(?:" + "|".join(spec.get("product_nouns", [])) + ")"
     version = hashlib.sha256(source).hexdigest()[:12]
     rows = []
     for rule_type, key in [("intent", "intent"), ("exclude", "exclude"), ("category", "categories")]:
         for name, pattern in spec[key].items():
-            pattern = _check_pattern(name, pattern.replace("{N}", nouns))
+            pattern = _check_pattern(name, pattern.replace("{N}", nouns).replace("{P}", products))
             rows.append({
                 "rule_id": f"{rule_type}:{name}",
                 "rule_type": rule_type,
