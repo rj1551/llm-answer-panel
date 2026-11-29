@@ -22,6 +22,11 @@ vars:
   # The LLM classifier version whose judgments the models read; must equal
   # orchestration.intent_classifier.classifier_version() (a unit test checks it).
   wildchat_intent_classifier_version: "af62662b6258"
+  # The 21-day panel (SPEC §3, §12): set both when you enable the schedule. Rows count as
+  # panel data from this run_date on, and only with this prompt_version (SHA-256 of
+  # collector/src/prompts.yaml); everything else is a manual test run.
+  panel_start_date: ""
+  panel_prompt_version: ""
 
 models:
   llm_answer_panel:

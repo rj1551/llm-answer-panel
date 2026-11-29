@@ -293,6 +293,7 @@ def write_staging(client, store: PanelStore, run_date: str, engine: str) -> dict
 
 
 @asset(
+    name="panel_responses",
     key_prefix=["staging"],
     partitions_def=panel_partitions,
     group_name="panel",

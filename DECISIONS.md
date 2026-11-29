@@ -170,3 +170,4 @@ One line per design choice or change to SPEC.md, with one line of why.
 | 2026-11-29 | §4, session 6 | `PanelStore` reads R2 (credentials as Dagster `EnvVar`s) or, with `PANEL_LOCAL_DIR`, a local folder with the same layout | Secrets stay out of the UI; tests and the break-a-file drill never write to R2, which stays immutable |
 | 2026-11-29 | §5, session 6 | Panel tables add `source_key` (the R2 file) and `loaded_at` | Every row traces back to its immutable raw file |
 | 2026-11-29 | §11, session 6 | boto3 moves from the dev extras to the runtime dependencies | Dagster now reads R2 at run time |
+| 2026-11-29 | §6, session 6 | `stg_panel__responses` keeps every published row, error rows included, and adds `is_panel` from two dbt vars (`panel_start_date`, `panel_prompt_version`) set when the schedule is enabled | Manual test runs stay inspectable but can't leak into the analysis; a run counts only on a scheduled day with the panel prompt set |

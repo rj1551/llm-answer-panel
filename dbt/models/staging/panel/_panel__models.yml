@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: stg_panel__responses
+    description: >
+      Grain: one row per panel API call (run x engine x prompt x sample), error rows
+      included. `is_panel` is true only for scheduled days with the panel prompt set.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [run_id, engine, prompt_id, sample_idx]
+    columns:
+      - name: response_id
+        data_tests: [unique, not_null]
+      - name: engine
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [openai, gemini]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [ok, error]
+      - name: is_panel
+        data_tests: [not_null]

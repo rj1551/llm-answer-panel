@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  # The asset_key ties the source to the publish asset, so the staging model hangs off
+  # raw/panel_responses in the lineage graph.
+  - name: raw_panel
+    schema: raw
+    tables:
+      - name: panel_responses
+        description: >
+          Published panel answers, one row per API call, swapped in per (run_date, engine)
+          by the Dagster write-audit-publish job after the audit passed (SPEC §4).
+        meta:
+          dagster:
+            asset_key: ["raw", "panel_responses"]

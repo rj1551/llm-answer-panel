@@ -45,3 +45,13 @@ def test_session_5_models_and_seeds_carry_checks():
                  "brands", "wildchat_intent_rules", "wildchat_label_sample",
                  "wildchat_intent_labels"]:
         assert AssetKey(name) in checked, name
+
+
+def test_panel_staging_model_hangs_off_the_publish_asset():
+    graph = defs.resolve_asset_graph()
+    stg = AssetKey("stg_panel__responses")
+    raw = AssetKey(["raw", "panel_responses"])
+    assert graph.get(stg).parent_keys == {raw}
+    assert AssetKey(["staging", "panel_responses"]) in graph.get(raw).parent_keys
+    checked = {c.asset_key for c in graph.asset_check_keys}
+    assert {stg, raw, AssetKey(["staging", "panel_responses"])} <= checked
