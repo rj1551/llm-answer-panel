@@ -21,8 +21,8 @@ Parameters:
     Default: ""
     # EventBridge Scheduler accepts only this exact form, with milliseconds.
     AllowedPattern: '^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$'
-    ConstraintDescription: must be yyyy-MM-ddTHH:mm:ss.SSSZ, e.g. 2026-12-20T15:00:00.000Z
-    Description: UTC end date, one hour after the 21st scheduled run, as yyyy-MM-ddTHH:mm:ss.SSSZ (e.g. 2026-12-20T15:00:00.000Z)
+    ConstraintDescription: must be yyyy-MM-ddTHH:mm:ss.SSSZ, e.g. 2026-12-20T10:00:00.000Z
+    Description: UTC end date, one hour after the 21st scheduled run, as yyyy-MM-ddTHH:mm:ss.SSSZ (e.g. 2026-12-20T10:00:00.000Z)
 
 Conditions:
   Enabled: !Equals [!Ref CollectionEnabled, "true"]
@@ -112,8 +112,8 @@ Resources:
     Type: AWS::Scheduler::Schedule
     Properties:
       Name: llm-panel-daily
-      Description: Daily panel run at 14:00 UTC (SPEC §12)
-      ScheduleExpression: cron(0 14 * * ? *)
+      Description: Daily panel run at 09:00 UTC (SPEC §12)
+      ScheduleExpression: cron(0 9 * * ? *)
       ScheduleExpressionTimezone: UTC
       FlexibleTimeWindow: {Mode: "OFF"}
       State: !If [Enabled, ENABLED, DISABLED]

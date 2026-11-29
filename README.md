@@ -21,7 +21,7 @@ wording.
 
 | Part | State |
 |---|---|
-| Daily collector | Running: 21 scheduled days, 2026-11-30 to 2026-12-20, 14:00 UTC; the schedule ends itself |
+| Daily collector | Running: 21 scheduled days, 2026-11-30 to 2026-12-20, 09:00 UTC; the schedule ends itself |
 | Write-audit-publish, dbt staging and intermediate models, CI | Built and tested |
 | WildChat finding | Done, below |
 | Panel findings (sample-size curve, ρ, Laney p′-charts) | After day 21; this README gets the charts then |
@@ -43,7 +43,7 @@ wording.
 ```mermaid
 flowchart TB
     subgraph aws["AWS us-east-2 · runs while the laptop is off"]
-        sched["EventBridge Scheduler<br/>daily 14:00 UTC, end date set"] -->|"starts the run"| lambda["Lambda collector<br/>no VPC, retries off"]
+        sched["EventBridge Scheduler<br/>daily 09:00 UTC, end date set"] -->|"starts the run"| lambda["Lambda collector<br/>no VPC, retries off"]
         ssm[("Parameter Store<br/>API keys")] -.->|"keys"| lambda
         lambda <-->|"1 · prompts out, answers back"| apis["OpenAI Responses API + web_search<br/>Gemini API + Search grounding"]
         lambda -.->|"health metrics"| alarm["CloudWatch alarms → email<br/>errors, error rate > 10%, no run in 26 h"]
