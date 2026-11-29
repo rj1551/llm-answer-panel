@@ -1,0 +1,41 @@
+version: 2
+
+models:
+  - name: fct_wildchat_brand_share
+    description: >
+      Grain: one row per panel category × tracked brand. Mention rates and shares in
+      WildChat assistant replies to commercial questions (SPEC §8.4). Every brand of a
+      category has a row, mentioned or not.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [category, brand]
+    columns:
+      - name: category
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [laptops, cars, graphics_cards, smartphones]
+      - name: brand
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('brands')
+                field: brand
+      - name: n_replies
+        description: Replies to commercial questions in the category (the same for every brand).
+      - name: n_users
+        description: Distinct users (hashed_ip) behind those replies.
+      - name: k_mentions
+        description: Replies naming the brand or one of its aliases.
+      - name: mention_rate
+        description: k_mentions / n_replies; one reply can name several brands.
+        data_tests: [not_null]
+      - name: wilson_low
+        description: 95% Wilson interval, treating replies as independent.
+      - name: share
+        description: >
+          k_mentions / all brand mentions in the category; sums to 1 per category.
+          Null when the category has no mentions at all.
