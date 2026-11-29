@@ -2,13 +2,12 @@
 
 **How much of a brand's "AI visibility" number is real, and how much is noise?**
 
-AI-visibility tools sell numbers like "the model mentions your brand in 40% of answers",
-usually from a short, fixed prompt list run a few times. LLM answers are random and
-sensitive to wording, so that number has two sources of noise: **rerun noise** (ask the
-same question again, get a different answer) and **wording noise** (which questions you
-happened to ask). This project measures both directly, with a daily panel of real user
-questions sent to two LLM APIs with web search, and reports how many distinct prompts and
-how many reruns a trustworthy number needs.
+Any metric like "the model mentions your brand in 40% of answers" has to deal with two
+sources of noise. LLM answers are random, so asking the same question again gives a
+different answer (**rerun noise**), and they are sensitive to wording, so the result
+depends on which questions were asked (**wording noise**). This project measures both
+directly, with a daily panel of real user questions sent to two LLM APIs with web search,
+and works out how many distinct prompts and how many reruns a trustworthy number needs.
 
 The stack: **Dagster + dbt + ClickHouse** on the laptop, an **AWS Lambda** collector in the
 cloud, raw data in **Cloudflare R2**, and **WildChat-4.8M** as the source of real prompt
@@ -26,6 +25,18 @@ wording.
 | Write-audit-publish, dbt staging and intermediate models, CI | Built and tested |
 | WildChat finding | Done, below |
 | Panel findings (sample-size curve, ρ, Laney p′-charts) | After day 21; this README gets the charts then |
+
+## What to look at
+
+| If you care about | Look at |
+|---|---|
+| **Reliable loads** | Write-audit-publish in [`orchestration/panel.py`](orchestration/panel.py): six blocking audit checks as Dagster asset checks, so a failed audit makes publishing impossible, and an atomic partition swap, so reloading a day is safe |
+| **Data quality and alerting** | Warn-level checks against earlier days (model or prompt set changed, answer length shifted from the 7-day median, citations vanished, daily cost, freshness); CloudWatch alarms in [`collector/template.yaml`](collector/template.yaml) for errors, an error rate over 10%, and a day with no run |
+| **Tested transformations** | dbt tests on every model's grain, plus tests that flattening neither drops nor adds rows ([`dbt/tests/`](dbt/tests)); Python unit tests for the collector, loaders, classifier and scoring |
+| **CI/CD** | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): required on `main`; runs `dbt build` on synthetic fixtures in a ClickHouse service container, `cfn-lint`, `dagster definitions validate`. The Lambda is deployed from a SAM template, never from the console |
+| **Cost control** | Budgets enforced in code and config, not by hand: the schedule's end date, retries off, a `max_calls` guard on the classifier, one search per answer ([Costs](#costs)) |
+| **Operating it** | [Problems found and fixed](#problems-found-and-fixed); every design choice and its reason in [`DECISIONS.md`](DECISIONS.md) |
+| **Real human–LLM data, handled carefully** | WildChat is loaded with only the personal fields the analysis needs, sampled per user, and no conversation text is published ([Data and credit](#data-and-credit)) |
 
 ## Architecture
 
@@ -134,6 +145,43 @@ With 9 to 32 replies per category the intervals overlap heavily: the order insid
 category is mostly not significant, which is the panel's whole point in miniature.
 Replies from one user aren't independent, so these intervals are slightly too narrow. Full
 table: `analytics.fct_wildchat_brand_share` (`make build`); scores: `make score-llm`.
+
+## Costs
+
+| Item | Cost |
+|---|---|
+| OpenAI, 92 calls a day with web search | ≈ $1.04/day estimated, ≈ $22 for the 21 days; hard limit $40 on a dedicated project |
+| Gemini, 92 calls a day with grounding | ≈ $0.22/day in tokens; ≈ 3,400 searches over the panel, inside the 5,000 free each month; spend cap $20 |
+| WildChat intent classifier, one full run | $0.21 for 3,187 calls |
+| Lambda, Scheduler, Parameter Store, CloudWatch, R2 | $0 (permanent free limits; R2 under 10 GB with no egress fees) |
+
+What kept it there:
+
+- **Classify only what can be commercial.** A keyword prefilter sends 3,187 of 1.18M messages
+  (0.3%) to the LLM: $0.21 instead of about $78 at the same cost per call, with a measured precision of 0.875.
+- **One search per answer.** Uncapped, 8 of 10 test answers searched twice;
+  `max_tool_calls: 1` roughly halved the projected OpenAI cost.
+- **No paid retries.** Scheduler and Lambda retries are off, so a failed day can't become
+  three paid runs; failed calls become error rows, and reruns are manual and per engine.
+- **No VPC.** A NAT gateway alone would cost more per month than the whole panel.
+- **Guards in code.** The schedule ends on a fixed date, and any classifier run above
+  `max_calls` refuses to start until the limit is raised on purpose.
+
+## Problems found and fixed
+
+- **ClickHouse ran out of memory** flattening 4.7M messages (limit 6.7 GB on the laptop).
+  Fewer threads and smaller blocks for that one model: peak 1.6 GB, about 4 minutes.
+- **A filter push-down made a query explode:** ClickHouse ran 400 brand regexes on every
+  message before the join narrowed them to a few hundred. Turning push-down off for that
+  model fixed it, with the reason in a comment beside the setting.
+- **Downloads failed** on 2 of the first 13 WildChat files (a DNS error, a cut-off file).
+  Downloads now go to a `.part` file, are checked against a pinned SHA-256, and retry
+  with backoff, so a broken file can never be loaded.
+- **The data changed character in September 2024:** 8× the volume, 94–97% one-message
+  conversations, one IP per conversation on spike days. A per-user cap can't remove that,
+  so the analysis window ends in August 2024.
+- **A deploy rolled back** because Scheduler rejected the end-date format. The template now
+  validates the format, and `make deploy` refuses to enable the schedule without an end date.
 
 ## Limits
 
