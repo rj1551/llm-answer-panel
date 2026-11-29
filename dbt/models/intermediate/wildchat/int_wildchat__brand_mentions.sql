@@ -1,15 +1,19 @@
 {{ config(order_by='(category, brand, conversation_id, turn_index)') }}
 
--- One row per assistant reply to a commercial user message in a single category, ×
--- each tracked brand of that category (SPEC §6, §8.3), within the per-user cap. Every
--- brand gets a row, mentioned or not, so mention rates have their denominator here.
+-- One row per assistant reply to a user message the LLM classifier judged commercial in
+-- one of the four panel categories, × each tracked brand of that category (SPEC §6,
+-- §8.3), within the per-user cap. Every brand gets a row, mentioned or not, so mention
+-- rates have their denominator here.
 with
     asked as (
         -- Qualified names: in ClickHouse a select alias would shadow the column in WHERE.
         select t.conversation_id as conversation_id, t.turn_index as turn_index,
-               assumeNotNull(t.category) as category, t.hashed_ip as hashed_ip
+               assumeNotNull(m.category) as category, t.hashed_ip as hashed_ip
         from {{ ref('int_wildchat__commercial_turns') }} as t
-        where t.is_commercial and t.category is not null and t.in_user_cap
+        inner join {{ ref('int_wildchat__intent_llm') }} as m
+            on m.conversation_id = t.conversation_id and m.turn_index = t.turn_index
+        where t.in_user_cap and t.is_llm_candidate and m.is_commercial
+          and m.category in ('laptops', 'cars', 'graphics_cards', 'smartphones')
     ),
     replies as (
         select a.conversation_id as conversation_id, r.turn_index as turn_index,

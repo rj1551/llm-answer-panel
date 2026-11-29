@@ -76,8 +76,9 @@ models:
 
   - name: int_wildchat__brand_mentions
     description: >
-      Grain: one row per assistant reply (conversation_id × turn_index) to a commercial
-      user message in exactly one category, × each tracked brand of that category.
+      Grain: one row per assistant reply (conversation_id × turn_index) to a user message
+      the LLM classifier judged commercial in a panel category, × each tracked brand of
+      that category.
     data_tests:
       - unique_combination:
           arguments:
