@@ -30,7 +30,7 @@ wording.
 
 | If you care about | Look at |
 |---|---|
-| **Reliable loads** | Write-audit-publish in [`orchestration/panel.py`](orchestration/panel.py): six blocking audit checks as Dagster asset checks, so a failed audit makes publishing impossible, and an atomic partition swap, so reloading a day is safe |
+| **Reliable loads** | Write-audit-publish in [`orchestration/panel.py`](orchestration/panel.py): six blocking audit checks as Dagster asset checks, so a failed audit makes publishing impossible, and an atomic partition swap, so reloading a day is safe; [a break-a-file drill](#architecture) confirmed both |
 | **Data quality and alerting** | Warn-level checks against earlier days (model or prompt set changed, answer length shifted from the 7-day median, citations vanished, daily cost, freshness); CloudWatch alarms in [`collector/template.yaml`](collector/template.yaml) for errors, an error rate over 10%, and a day with no run |
 | **Tested transformations** | dbt tests on every model's grain, plus tests that flattening neither drops nor adds rows ([`dbt/tests/`](dbt/tests)); Python unit tests for the collector, loaders, classifier and scoring |
 | **CI/CD** | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): required on `main`; runs `dbt build` on synthetic fixtures in a ClickHouse service container, `cfn-lint`, `dagster definitions validate`. The Lambda is deployed from a SAM template, never from the console |
@@ -80,6 +80,18 @@ one atomic step. Readers see the old day or the new one, never a mix, and reload
 replaces it instead of duplicating it. Failed API calls are written as error rows, never
 dropped, so the row count can be exact and a failed call can't count as "brand not
 mentioned".
+
+**Tested on purpose.** A drill broke a local copy of one engine's day (2026-11-27, OpenAI,
+144 calls) two ways, never the immutable file in R2:
+
+| Break | What stopped it | Published? |
+|---|---|---|
+| One line duplicated | Staged, then two blocking checks failed: `no_duplicate_calls` (145 rows, 144 distinct calls) and `row_count_exact` (145 vs. 144) | No: the publish step never ran |
+| One line cut off | The write step itself: `line 3: not JSON`, so the audit never started | No |
+
+Through both runs the published table kept the same `run_id` and `loaded_at`, so readers
+never saw the broken data. Reloading the real day from R2 then restored staging
+(`make panel-drill-copy`, `make panel-load`).
 
 ## Why Lambda and R2
 
