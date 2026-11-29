@@ -136,7 +136,7 @@ collector-lint:
 
 deploy: collector-lint collector-build
 	@if [ "$(COLLECTION_ENABLED)" = true ] && [ -z "$(SCHEDULE_END_DATE)" ]; then \
-	  echo "COLLECTION_ENABLED=true needs SCHEDULE_END_DATE (e.g. 2026-12-20T15:00:00.000Z)"; exit 1; fi
+	  echo "COLLECTION_ENABLED=true needs SCHEDULE_END_DATE (e.g. 2026-12-20T10:00:00.000Z)"; exit 1; fi
 	cd collector && $(ENV) sh -c 'test -n "$$ALERT_EMAIL" || { echo "Add ALERT_EMAIL to .env first"; exit 1; }; $(SAM) deploy --parameter-overrides \
 	  R2EndpointUrl="$$R2_ENDPOINT_URL" R2Bucket="$$R2_BUCKET" AlertEmail="$$ALERT_EMAIL" \
 	  CollectionEnabled=$(COLLECTION_ENABLED) $(if $(SCHEDULE_END_DATE),ScheduleEndDate=$(SCHEDULE_END_DATE),)'
