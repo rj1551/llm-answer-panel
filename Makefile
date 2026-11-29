@@ -106,6 +106,7 @@ panel-drill-copy:
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check
 	docker compose config --quiet
+	mkdir -p $(DAGSTER_HOME)
 	$(ENV) $(BIN)/dagster definitions validate -m orchestration.definitions
 	$(DBT) parse --profiles-dir .
 
