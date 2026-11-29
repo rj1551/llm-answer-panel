@@ -19,6 +19,9 @@ vars:
   # are never tagged, and at most this many turns per user (hashed_ip) enter the samples.
   wildchat_intent_max_words: 60
   wildchat_user_turn_cap: 5
+  # The LLM classifier version whose judgments the models read; must equal
+  # orchestration.intent_classifier.classifier_version() (a unit test checks it).
+  wildchat_intent_classifier_version: "af62662b6258"
 
 models:
   llm_answer_panel:

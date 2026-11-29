@@ -6,7 +6,8 @@
 ) }}
 
 -- Candidate panel prompts (SPEC §8.5), one row per user message: English, 5–40 words,
--- commercial in exactly one category, naming no tracked brand of any category. Opening
+-- passed by the prefilter and judged commercial in one of the four panel categories by
+-- the LLM classifier (int_wildchat__intent_llm), naming no tracked brand of any category. Opening
 -- messages and later ones both count, but a later message that visibly leans on the
 -- conversation ("what about…", "the one you mentioned") is left out; reading the drawn
 -- prompts in session 6 catches the rest. At most one per user per category, and
@@ -17,9 +18,12 @@ with
         -- Qualified names: in ClickHouse a select alias would shadow the column in WHERE.
         select t.conversation_id as conversation_id, t.turn_index as turn_index,
                t.is_first_message as is_first_message,
-               assumeNotNull(t.category) as category, t.hashed_ip as hashed_ip
+               assumeNotNull(m.category) as category, t.hashed_ip as hashed_ip
         from {{ ref('int_wildchat__commercial_turns') }} as t
-        where t.is_commercial and t.category is not null and t.n_words between 5 and 40
+        inner join {{ ref('int_wildchat__intent_llm') }} as m
+            on m.conversation_id = t.conversation_id and m.turn_index = t.turn_index
+        where t.is_llm_candidate and t.n_words between 5 and 40
+          and m.is_commercial and m.category in ('laptops', 'cars', 'graphics_cards', 'smartphones')
     ),
     -- Read only the few hundred eligible texts, not all 4.7M messages.
     texts as (

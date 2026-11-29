@@ -83,3 +83,12 @@ def test_asset_is_registered_with_a_check():
     assert key in graph.get_all_asset_keys()
     assert AssetKey("int_wildchat__commercial_turns") in graph.get(key).parent_keys
     assert key in {c.asset_key for c in graph.asset_check_keys}
+
+
+def test_dbt_reads_the_current_classifier_version():
+    import yaml
+
+    from orchestration.dbt_models import DBT_DIR
+
+    project = yaml.safe_load((DBT_DIR / "dbt_project.yml").read_text())
+    assert project["vars"]["wildchat_intent_classifier_version"] == clf.classifier_version()

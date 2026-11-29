@@ -10,3 +10,7 @@ sources:
         description: >
           WildChat-4.8M (allenai, ODC-BY), loaded by the Dagster asset of the same name.
           One row per conversation; `conversation` holds the messages as an array.
+      - name: wildchat_intent_llm
+        description: >
+          LLM commercial-intent judgments, written append-only by the Dagster asset of the
+          same name: one row per message, classifier version and attempt.

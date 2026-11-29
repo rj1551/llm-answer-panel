@@ -49,6 +49,31 @@ models:
         description: First 12 hex characters of the SHA-256 of intent_rules.yaml.
         data_tests: [not_null]
 
+  - name: int_wildchat__intent_llm
+    description: >
+      Grain: one row per message (conversation_id × turn_index) the LLM classifier judged
+      successfully, for the classifier version in dbt_project.yml; its latest judgment.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [conversation_id, turn_index]
+    columns:
+      - name: conversation_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_wildchat__commercial_turns')
+                field: conversation_id
+      - name: is_commercial
+        data_tests: [not_null]
+      - name: category
+        description: laptops, cars, graphics_cards, smartphones or other; null when not commercial.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [laptops, cars, graphics_cards, smartphones, other]
+
   - name: int_wildchat__brand_mentions
     description: >
       Grain: one row per assistant reply (conversation_id × turn_index) to a commercial
