@@ -151,7 +151,7 @@ Day × engine partitions are fine at this volume (about 42 over the 21-day panel
 | marts | `fct_panel_mentions_daily` | day × engine × prompt × brand: n, k, rate, wilson_low, wilson_high | rate between 0 and 1; n ≤ `samples_per_prompt` |
 | marts | `fct_panel_category_daily` | day × engine × category × brand, pooled across prompts | Same, plus p-chart and Laney p′ limits |
 | marts | `fct_run_costs` | run × engine: calls, tokens, est_cost_usd, error_rate (the one place error rows are counted) | Nothing missing for runs that exist |
-| marts | `fct_wildchat_brand_share` | category × brand | Shares sum to 1 per category, within 1e-9 (floating-point sums aren't exact) |
+| marts | `fct_wildchat_brand_share` | category × brand: n, k, mention_rate, wilson_low, wilson_high, share | Shares sum to 1 per category, within 1e-9 (floating-point sums aren't exact) |
  
 **How a mention is detected:** a case-insensitive, whole-word match on a brand or any of its aliases. This is deliberately simple and transparent. Its weaknesses (e.g. "Apple" the fruit) are listed in the README, and its accuracy is measured against hand labels (§8).
  
@@ -212,7 +212,7 @@ Ask before running any job that makes more than 1,000 API calls. One daily run i
  
 ## 10. CI
  
-A GitHub Actions workflow runs on every PR: start a ClickHouse service container, `dbt deps`, `dbt build` against small fixture data in `dbt/seeds/ci/`, Python unit tests (brand matcher, Wilson interval, intent rules, bootstrap and ρ), and `ruff`. Three cheap offline checks cover the rest: `cfn-lint` on the SAM template, `dagster definitions validate`, and the `brands.csv` vs. `brands.yaml` sync check (§6). Fixtures can only contain what you expect, so changes in real API responses are caught by the §7 audit, not by CI.
+A GitHub Actions workflow runs on every PR: start a ClickHouse service container, `dbt deps`, `dbt build` against small synthetic fixtures in `dbt/fixtures/ci/` (loaded into the raw tables by `scripts/ci_fixtures.py`), Python unit tests (brand matcher, Wilson interval, intent rules, bootstrap and ρ), and `ruff`. Three cheap offline checks cover the rest: `cfn-lint` on the SAM template, `dagster definitions validate`, and the `brands.csv` vs. `brands.yaml` sync check (§6). Fixtures can only contain what you expect, so changes in real API responses are caught by the §7 audit, not by CI.
  
 A PR can't merge unless this passes, enforced by a **branch protection rule** on `main`. On a free GitHub account that only works on a public repo, so session 7 runs the secret scan (gitleaks), makes the repo public, then adds the rule.
  
@@ -224,7 +224,7 @@ A PR can't merge unless this passes, enforced by a **branch protection rule** on
 llm-answer-panel/
 ├── collector/            src/ (Lambda handler, engines, prompts.yaml), brands.yaml, template.yaml (SAM), samconfig.toml, tests/
 ├── orchestration/        Dagster project: assets, sensor, checks
-├── dbt/                  dbt project: models/{staging,intermediate,marts}, seeds/ (incl. generated brands.csv, ci/ fixtures), tests/
+├── dbt/                  dbt project: models/{staging,intermediate,marts}, seeds/ (incl. generated brands.csv), fixtures/ci/, tests/
 ├── analysis/             scripts that build the README charts from marts (bootstrap, ρ, n_eff), tests/
 ├── docker-compose.yml    ClickHouse
 ├── Makefile              make up / load / build / test
