@@ -43,13 +43,13 @@ wording.
 ```mermaid
 flowchart TB
     subgraph aws["AWS us-east-2 · runs while the laptop is off"]
-        sched["EventBridge Scheduler<br/>daily 14:00 UTC, end date set"] --> lambda["Lambda collector<br/>no VPC, retries off"]
-        ssm[("Parameter Store<br/>API keys")] -.-> lambda
-        lambda --> apis["OpenAI Responses API + web_search<br/>Gemini API + Search grounding"]
-        lambda --> alarm["CloudWatch alarms → email<br/>errors, error rate > 10%, no run in 26 h"]
+        sched["EventBridge Scheduler<br/>daily 14:00 UTC, end date set"] -->|"starts the run"| lambda["Lambda collector<br/>no VPC, retries off"]
+        ssm[("Parameter Store<br/>API keys")] -.->|"keys"| lambda
+        lambda <-->|"1 · prompts out, answers back"| apis["OpenAI Responses API + web_search<br/>Gemini API + Search grounding"]
+        lambda -.->|"health metrics"| alarm["CloudWatch alarms → email<br/>errors, error rate > 10%, no run in 26 h"]
     end
 
-    lambda -->|"JSONL per engine, manifest written last"| r2[("Cloudflare R2<br/>raw/panel/dt=YYYY-MM-DD/run=…<br/>immutable")]
+    lambda -->|"2 · saves the answers: JSONL per engine, manifest last"| r2[("Cloudflare R2<br/>raw/panel/dt=YYYY-MM-DD/run=…<br/>immutable")]
 
     subgraph laptop["Laptop · whenever it is on"]
         sensor["Dagster sensor<br/>new manifests"] --> write["write<br/>staging.panel_responses"]
@@ -66,6 +66,9 @@ flowchart TB
 
     r2 --> sensor
 ```
+
+Solid arrows carry data; dotted ones carry keys or monitoring. The collector calls the APIs
+first (1), holding the answers in memory, and only then saves them to R2 (2).
 
 **Collection and processing are separate jobs.** Collection has to happen every day,
 because an answer belongs to the day it was generated and a missed day can never be
