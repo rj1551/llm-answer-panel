@@ -19,7 +19,10 @@ Parameters:
   ScheduleEndDate:
     Type: String
     Default: ""
-    Description: ISO 8601 UTC end date, 21 days after the first scheduled run (e.g. 2026-12-31T15:00:00Z)
+    # EventBridge Scheduler accepts only this exact form, with milliseconds.
+    AllowedPattern: '^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$'
+    ConstraintDescription: must be yyyy-MM-ddTHH:mm:ss.SSSZ, e.g. 2026-12-20T15:00:00.000Z
+    Description: UTC end date, one hour after the 21st scheduled run, as yyyy-MM-ddTHH:mm:ss.SSSZ (e.g. 2026-12-20T15:00:00.000Z)
 
 Conditions:
   Enabled: !Equals [!Ref CollectionEnabled, "true"]
