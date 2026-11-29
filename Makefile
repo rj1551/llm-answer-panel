@@ -1,5 +1,6 @@
 .PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
-	seeds seeds-check label-sample label-import score-rules collector-build collector-lint deploy invoke
+	seeds seeds-check label-sample label-import score-rules \
+	classify-labels score-llm collector-build collector-lint deploy invoke
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -69,6 +70,16 @@ label-import:
 
 score-rules:
 	$(ENV) $(BIN)/python analysis/score_intent_rules.py
+
+# LLM classifier (SPEC §8): classify only the hand-labeled candidates (~100 calls, cents),
+# then score prefilter + LLM like the rules. The full run (~3,200 calls) is a deliberate
+# Dagster launch with scope "all" and max_calls raised, after you approve it.
+classify-labels:
+	$(ENV) $(BIN)/dagster asset materialize -m orchestration.definitions \
+	  --select raw/wildchat_intent_llm --config-json '{"ops": {"raw__wildchat_intent_llm": {"config": {"scope": "label_sample", "max_calls": 200}}}}'
+
+score-llm:
+	$(ENV) $(BIN)/python analysis/score_intent_rules.py --system llm
 
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check

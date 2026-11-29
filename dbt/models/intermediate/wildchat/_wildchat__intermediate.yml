@@ -24,6 +24,8 @@ models:
         description: The conversation's opening message, which stands alone without context.
       - name: intent_rules
         description: Intent rules whose pattern matches, before the length limit and exclusions.
+      - name: prefilter_rules
+        description: Recall-oriented prefilter rules whose pattern matches.
       - name: exclude_rules
         description: Exclusion rules whose pattern matches.
       - name: keyword_categories
@@ -33,6 +35,9 @@ models:
         data_tests: [not_null]
       - name: categories
         description: keyword_categories of a commercial message; empty otherwise.
+      - name: is_llm_candidate
+        description: At most wildchat_intent_max_words words and an intent or prefilter rule matches; the LLM classifier judges these.
+        data_tests: [not_null]
       - name: category
         description: The one category of a commercial message that matched exactly one; else null.
       - name: user_turn_rank

@@ -35,6 +35,9 @@ with
                 (select groupArray((rule_id, pattern)) from rules where rule_type = 'intent')
             )) as intent_rules,
             arrayMap(r -> r.1, arrayFilter(r -> match(text_lower, r.2),
+                (select groupArray((rule_id, pattern)) from rules where rule_type = 'prefilter')
+            )) as prefilter_rules,
+            arrayMap(r -> r.1, arrayFilter(r -> match(text_lower, r.2),
                 (select groupArray((rule_id, pattern)) from rules where rule_type = 'exclude')
             )) as exclude_rules,
             arrayMap(r -> r.1, arrayFilter(r -> match(text_lower, r.2),
@@ -51,11 +54,15 @@ select
     hashed_ip,
     n_words,
     intent_rules,
+    prefilter_rules,
     exclude_rules,
     keyword_categories,
     n_words <= {{ var('wildchat_intent_max_words') }}
         and notEmpty(intent_rules) and empty(exclude_rules) as is_commercial,
     if(is_commercial, keyword_categories, []) as categories,
+    -- Sent to the LLM classifier: short, and any intent or prefilter rule matches.
+    n_words <= {{ var('wildchat_intent_max_words') }}
+        and (notEmpty(intent_rules) or notEmpty(prefilter_rules)) as is_llm_candidate,
     -- Set only when exactly one category matched, so no message counts twice.
     if(length(categories) = 1, categories[1], null) as category,
     -- A fixed pseudo-random order within each user; the first N are in the cap.

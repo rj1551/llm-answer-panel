@@ -15,7 +15,7 @@ seeds:
         data_tests:
           - accepted_values:
               arguments:
-                values: [intent, exclude, category]
+                values: [intent, prefilter, exclude, category]
       - name: pattern
         data_tests: [not_null]
 

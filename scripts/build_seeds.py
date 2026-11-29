@@ -46,8 +46,10 @@ def intent_rule_rows(source: bytes) -> list[dict]:
     products = "(?:" + "|".join(spec.get("product_nouns", [])) + ")"
     version = hashlib.sha256(source).hexdigest()[:12]
     rows = []
-    for rule_type, key in [("intent", "intent"), ("exclude", "exclude"), ("category", "categories")]:
-        for name, pattern in spec[key].items():
+    sections = [("intent", "intent"), ("prefilter", "prefilter"), ("exclude", "exclude"),
+                ("category", "categories")]
+    for rule_type, key in sections:
+        for name, pattern in (spec.get(key) or {}).items():
             pattern = _check_pattern(name, pattern.replace("{N}", nouns).replace("{P}", products))
             rows.append({
                 "rule_id": f"{rule_type}:{name}",

@@ -43,6 +43,13 @@ intent:
   noun_near_ask: '\b{P}\b[^.?!\n]{0,40}\b(?:to buy|worth it|worth buying|recommend\w*|suggest\w*|vs\.?|versus|under \$?\d|for under|less than \$?\d|below \$?\d)'
   shopping_for: '\b(?:looking for|in the market for|shopping for|want to buy|planning to buy|need to buy|thinking of buying|thinking about buying) (?:a|an|some|new|the)\b(?: \S+){0,4} {N}\b'
 
+# Recall-oriented prefilter for the LLM classifier (SPEC §8): a message is sent to the
+# classifier when it has at most wildchat_intent_max_words words and matches an intent
+# rule or a prefilter rule, exclusions ignored. The classifier supplies the precision.
+prefilter:
+  ask_near_any_noun: '\b(?:best|better|good|top|cheap\w*|budget|affordable|recommend\w*|suggest\w*|buy|buying|purchase|worth|which|compare|comparison|vs\.?|versus|alternatives?)\b[^.?!\n]{0,40}\b{N}\b'
+  any_noun_near_ask: '\b{N}\b[^.?!\n]{0,40}\b(?:to buy|worth it|worth buying|recommend\w*|suggest\w*|vs\.?|versus|under \$?\d|for under|less than \$?\d|below \$?\d)'
+
 exclude:
   # Writing, editing and role-play tasks that happen to mention products.
   task_opener: '^\s*(?:please\s+|can you\s+|could you\s+)?(?:write|rewrite|re-write|rephrase|paraphrase|translate|summari[sz]e|generate|create|make|continue|compose|draft|edit|proofread|correct|improve|act as|pretend|imagine|roleplay|role-play|you are|i want you to|fix|design|give me (?:a|an) (?:story|poem|essay|article|script))\b'

@@ -1,6 +1,7 @@
 """Score the commercial-intent rules against your hand labels (SPEC §8).
 
-    python analysis/score_intent_rules.py      # or: make score-rules
+    python analysis/score_intent_rules.py              # the rules; or: make score-rules
+    python analysis/score_intent_rules.py --system llm # prefilter + LLM; make score-llm
 
 Reads analytics.int_wildchat__labeled_turns. The sample is stratified (100 messages the
 rules tagged, 100 they didn't), but the untagged stratum stands for about a thousand
@@ -111,22 +112,58 @@ def intervals(rows: list[Labeled], draws: int = DRAWS, seed: int = 0) -> dict[st
     return out
 
 
-def _load() -> tuple[list[Labeled], list[dict], dict]:
+RULES_QUERY = """
+select stratum, stratum_size, rule_is_commercial, label_is_commercial,
+       rule_category, label_category, rules_version, sampled_rules_version
+from analytics.int_wildchat__labeled_turns
+where is_labeled
+"""
+# The LLM system tags a message when the prefilter passes it and the classifier (current
+# version, latest ok row) says commercial. Candidates without an ok row are counted, not
+# silently treated as untagged.
+LLM_QUERY = """
+with llm as (
+    select conversation_id, turn_index,
+           argMax(is_commercial, classified_at) as llm_yes,
+           argMax(category, classified_at) as llm_category
+    from raw.wildchat_intent_llm
+    where classifier_version = {version:String} and status = 'ok'
+    group by conversation_id, turn_index
+)
+select l.stratum as stratum, l.stratum_size as stratum_size,
+       t.is_llm_candidate and m.conversation_id != 0 and m.llm_yes as rule_is_commercial,
+       l.label_is_commercial as label_is_commercial,
+       if(rule_is_commercial and m.llm_category != 'other', m.llm_category, null)
+           as rule_category,
+       l.label_category as label_category,
+       {version:String} as rules_version, {version:String} as sampled_rules_version,
+       t.is_llm_candidate and m.conversation_id = 0 as unclassified
+from analytics.int_wildchat__labeled_turns as l
+inner join analytics.int_wildchat__commercial_turns as t
+    on t.conversation_id = l.conversation_id and t.turn_index = l.turn_index
+left join llm as m on m.conversation_id = l.conversation_id and m.turn_index = l.turn_index
+where l.is_labeled
+"""
+
+
+def _load(system: str = "rules") -> tuple[list[Labeled], list[dict], dict]:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
     from orchestration.resources import clickhouse_from_env
 
     client = clickhouse_from_env().get_client()
-    result = client.query(
-        """
-        select stratum, stratum_size, rule_is_commercial, label_is_commercial,
-               rule_category, label_category, rules_version, sampled_rules_version
-        from analytics.int_wildchat__labeled_turns
-        where is_labeled
-        """
-    ).named_results()
-    raw = list(result)
+    if system == "llm":
+        from orchestration.intent_classifier import classifier_version
+
+        raw = list(client.query(LLM_QUERY, parameters={"version": classifier_version()}
+                                ).named_results())
+        missing = sum(r["unclassified"] for r in raw)
+        if missing:
+            sys.exit(f"{missing} labeled candidates have no classification yet: materialize "
+                     "raw/wildchat_intent_llm with scope label_sample first (make classify-labels).")
+    else:
+        raw = list(client.query(RULES_QUERY).named_results())
     rows = [Labeled(r["stratum"], r["stratum_size"], r["rule_is_commercial"],
                     r["label_is_commercial"]) for r in raw]
     total = client.query("select count() from analytics.int_wildchat__labeled_turns").result_rows
@@ -137,8 +174,10 @@ def _fmt(x: float) -> str:
     return "  n/a" if math.isnan(x) else f"{x:5.3f}"
 
 
-def main() -> int:
-    rows, raw, info = _load()
+def main(argv: list[str]) -> int:
+    system = "llm" if "--system" in argv and argv[argv.index("--system") + 1] == "llm" else "rules"
+    rows, raw, info = _load(system)
+    print(f"System: {'prefilter rules + LLM classifier' if system == 'llm' else 'keyword rules'}")
     if not rows:
         print("No labels yet: label data/labeling/wildchat_labels.csv, then `make label-import`.")
         return 1
@@ -180,4 +219,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
