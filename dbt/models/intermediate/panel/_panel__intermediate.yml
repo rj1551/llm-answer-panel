@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: int_panel__brand_mentions
+    description: >
+      Grain: one row per ok panel answer (status = ok) × tracked brand of its category.
+      Error rows are excluded; manual test days stay, marked is_panel = false.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [response_id, brand]
+    columns:
+      - name: response_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_panel__responses')
+                field: response_id
+      - name: brand
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('brands')
+                field: brand
+      - name: mentioned
+        description: The answer names the brand or one of its aliases (whole-word match).
+        data_tests: [not_null]
+      - name: is_panel
+        data_tests: [not_null]
