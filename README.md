@@ -156,6 +156,14 @@ mention rate with a 95% Wilson interval):
 | Smartphones | 26 (21) | Samsung 42% [26, 61] · Xiaomi 38% [22, 57] · Apple 27% [14, 46] · Google and Motorola 23% [11, 42] |
 | Graphics cards | 9 (9) | NVIDIA 89% [56, 98] · AMD 56% [27, 81] |
 
+**Who asks shapes which brands get named.** "English" doesn't mean "American": WildChat's
+users came from all over the world. Of the 26 smartphone replies, **15 answer users in India**
+(10 people), and 8 of the 10 replies naming Xiaomi are among them; India is 6% of all the
+English messages but 58% of the smartphone buying questions. Half the car replies answer
+US users, which is where Ford and Chevrolet come from. So each category's ranking describes
+the mix of people who asked, as much as the model, which is why the panel's estimand is
+defined over the questions real people ask.
+
 With 9 to 32 replies per category the intervals overlap heavily: the order inside a
 category is mostly not significant, which is the panel's whole point in miniature.
 Replies from one user aren't independent, so these intervals are slightly too narrow. Full
@@ -218,6 +226,9 @@ What kept it there:
   It's transparent but blunt: "Apple" the fruit would count, and "Mac" without "MacBook"
   doesn't count as Apple (a bare "mac" would also match "MAC address"). Brand names that are
   ordinary words (On, Nothing, Framework) only match multiword aliases.
+- **WildChat's askers aren't a fixed market.** The country mix differs by category (India
+  dominates smartphones, the US cars), so its brand rankings can't be read as one market's.
+  The panel's prompts come from the same pool, so they inherit some of this mix.
 - **The WildChat finding is small and old:** 9–32 replies per category, from models without
   web search. The classifier's instructions were clarified while looking at the same labels
   it is scored on, so its true precision is probably a little lower than 0.875.
