@@ -53,3 +53,15 @@ def test_rules_changed_after_the_draw_are_scored_by_the_original_strata():
         + _rows("untagged", 99_000, False, False, 100)
     )
     assert math.isclose(point_estimates(rows)["recall"], 800 / 900)
+
+
+def test_untagged_stratum_cannot_invent_tagged_messages():
+    """32 of 100 tagged are commercial: precision's interval must stay near Wilson's
+    0.23-0.42, however large the untagged stratum is."""
+    rows = (
+        _rows("tagged", 920, True, True, 32) + _rows("tagged", 920, True, False, 68)
+        + _rows("untagged", 346_969, False, True, 1)
+        + _rows("untagged", 346_969, False, False, 99)
+    )
+    lo, hi = intervals(rows, draws=4_000)["precision"]
+    assert 0.2 < lo < 0.3 and 0.38 < hi < 0.45

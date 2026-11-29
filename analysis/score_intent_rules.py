@@ -78,6 +78,17 @@ def _percentile(sorted_values: list[float], q: float) -> float:
     return sorted_values[i]
 
 
+def _possible_cells(counts: dict) -> list[tuple[bool, bool]]:
+    """Cells that get the prior: only tag values seen in the stratum.
+
+    Without this, the prior would invent "tagged" messages inside the untagged stratum
+    (which can't hold any while the rules are unchanged), and at 3,000+ messages per
+    sampled one, they would swamp the real tagged stratum.
+    """
+    seen_tags = {tagged for tagged, _ in counts}
+    return [k for k in KEYS if k[0] in seen_tags]
+
+
 def intervals(rows: list[Labeled], draws: int = DRAWS, seed: int = 0) -> dict[str, tuple]:
     rng = random.Random(seed)
     strata = list(_cells(rows).values())
@@ -85,9 +96,10 @@ def intervals(rows: list[Labeled], draws: int = DRAWS, seed: int = 0) -> dict[st
     for _ in range(draws):
         pop = dict.fromkeys(KEYS, 0.0)
         for s in strata:
-            g = [rng.gammavariate(s["counts"].get(k, 0) + 0.5, 1.0) for k in KEYS]
+            keys = _possible_cells(s["counts"])
+            g = [rng.gammavariate(s["counts"].get(k, 0) + 0.5, 1.0) for k in keys]
             total = sum(g)
-            for k, x in zip(KEYS, g):
+            for k, x in zip(keys, g):
                 pop[k] += s["size"] * x / total
         for name, value in _metrics(pop).items():
             if not math.isnan(value):
@@ -149,14 +161,17 @@ def main() -> int:
         print(f"  {name:16s} {_fmt(point[name])}    [{_fmt(lo)}, {_fmt(hi)}]   {_fmt(naive[name])}")
 
     # Category: among messages that both you and the rules call commercial.
+    # The rules give no category outside the four, which matches your `other`.
     both = [r for r in raw if r["rule_is_commercial"] and r["label_is_commercial"]]
     if both:
-        agree = sum(r["rule_category"] == r["label_category"] for r in both)
+        def same(r):
+            return (r["rule_category"] or "other") == r["label_category"]
+        agree = sum(same(r) for r in both)
         print(f"\nCategory agrees on {agree} of {len(both)} messages both call commercial "
-              "(rules leave category empty when zero or several match).")
+              "(no rule category counts as `other`).")
         for r in both:
-            if r["rule_category"] != r["label_category"]:
-                print(f"  rules {r['rule_category'] or '-'!s:16s} label {r['label_category']}")
+            if not same(r):
+                print(f"  rules {r['rule_category'] or 'other'!s:16s} label {r['label_category']}")
 
     if point["precision"] < PRECISION_TARGET:  # False when NaN
         print(f"\nPrecision is under {PRECISION_TARGET}: revise the rules before reporting "
