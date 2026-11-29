@@ -76,3 +76,31 @@ seeds:
           - accepted_values:
               arguments:
                 values: ['yes', 'no']
+
+  - name: panel_prompt_draw
+    description: >
+      The panel prompt draw (SPEC §8.5), written by `make prompts-build` from your reading
+      of data/prompts/prompt_draw.csv. Grain: one row per candidate read, in draw order
+      per category. Ids and decisions only; kept texts live in collector/src/prompts.yaml.
+    config:
+      column_types: {category: String, draw_rank: UInt32, conversation_id: Int64,
+                     turn_index: UInt32, decision: String, reason: String, prompt_id: String}
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [category, draw_rank]
+      - unique_combination:
+          arguments:
+            columns: [conversation_id, turn_index]
+    columns:
+      - name: decision
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [keep, reject]
+      - name: reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['', personal, not_product, unreadable, names_brand, needs_context,
+                         duplicate]

@@ -1,6 +1,6 @@
 .PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
 	seeds seeds-check label-sample label-import score-rules \
-	classify-labels score-llm collector-build collector-lint deploy invoke
+	classify-labels score-llm prompts-draw prompts-build collector-build collector-lint deploy invoke
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -80,6 +80,16 @@ classify-labels:
 
 score-llm:
 	$(ENV) $(BIN)/python analysis/score_intent_rules.py --system llm
+
+# Panel prompts (SPEC §8.5): draw writes data/prompts/prompt_draw.csv, every candidate in a
+# fixed random order; you mark keep/reject from the top of each category until 12 keeps,
+# then build writes collector/src/prompts.yaml and the panel_prompt_draw seed.
+prompts-draw:
+	$(BIN)/python scripts/panel_prompts.py draw
+
+prompts-build:
+	$(BIN)/python scripts/panel_prompts.py build
+	$(DBT) seed --profiles-dir . --select panel_prompt_draw
 
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check
