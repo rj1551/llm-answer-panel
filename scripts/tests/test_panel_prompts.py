@@ -41,12 +41,23 @@ def test_complete_reading_parses_and_stops_at_the_12th_keep():
         (["keep"] * PER_CATEGORY + ["keep"], "stop there"),
         (["reject"] + ["keep"] * PER_CATEGORY, "is not one of"),  # reject without a reason
         (["maybe"] + ["keep"] * PER_CATEGORY, "keep or reject"),
-        (["keep"] * 5, "5 kept so far"),
+        (["keep"] * 5 + [""], "5 kept so far"),
     ],
 )
 def test_bad_readings_are_refused(cars, message):
     with pytest.raises(ValueError, match=message):
         parse_decisions(_complete(cars=_rows("cars", cars)))
+
+
+def test_an_exhausted_category_may_end_short():
+    # Every candidate read: 10 keeps is accepted, as no more random draws are left.
+    gpu = _rows("graphics_cards", ["keep"] * 10 + ["reject"] * 5, {i: "duplicate" for i in
+                                                                    range(11, 16)})
+    assert len(parse_decisions(_complete(graphics_cards=gpu))["graphics_cards"]) == 15
+    # One unread row left: still refused.
+    gpu[-1]["decision"], gpu[-1]["reason"] = "", ""
+    with pytest.raises(ValueError, match="10 kept so far"):
+        parse_decisions(_complete(graphics_cards=gpu))
 
 
 def test_prompts_yaml_is_valid_and_keeps_only_kept_texts():

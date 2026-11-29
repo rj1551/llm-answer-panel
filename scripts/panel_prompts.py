@@ -99,7 +99,8 @@ def parse_decisions(rows: list[dict]) -> dict[str, list[dict]]:
     """Validate the reading file; return the decided rows per category, in draw order.
 
     Each category must be read from the top with no gaps, end exactly at its 12th keep,
-    and give an allowed reason for every reject.
+    and give an allowed reason for every reject. A category may end with fewer keeps only
+    when every candidate in it was read (no more random draws are left).
     """
     errors, decided = [], {}
     for category in CATEGORIES:
@@ -128,7 +129,7 @@ def parse_decisions(rows: list[dict]) -> dict[str, list[dict]]:
             else:
                 errors.append(f"{where}: decision must be keep or reject, not {decision!r}")
             out.append({**r, "decision": decision, "reason": reason})
-        if keeps < PER_CATEGORY and not errors:
+        if keeps < PER_CATEGORY and (seen_blank or not rows_c) and not errors:
             errors.append(f"{category}: {keeps} kept so far, {PER_CATEGORY} needed")
         decided[category] = out
     if errors:
@@ -187,8 +188,9 @@ def build() -> None:
         writer.writeheader()
         writer.writerows(seed_rows(decided))
     rejects = {c: sum(r["decision"] == "reject" for r in rows) for c, rows in decided.items()}
-    print(f"wrote {PROMPTS_YAML.relative_to(ROOT)} ({PER_CATEGORY * len(CATEGORIES)} prompts) "
-          f"and {DRAW_SEED.relative_to(ROOT)}; rejects per category {rejects}")
+    keeps = {c: sum(r["decision"] == "keep" for r in rows) for c, rows in decided.items()}
+    print(f"wrote {PROMPTS_YAML.relative_to(ROOT)} and {DRAW_SEED.relative_to(ROOT)}; "
+          f"kept {keeps}, rejected {rejects}")
 
 
 if __name__ == "__main__":
