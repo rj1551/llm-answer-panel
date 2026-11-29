@@ -113,7 +113,9 @@ def test_manifest_is_written_last_and_lists_files(fake_engines):
     keys = [k for k, _ in s3.puts]
     assert keys[-1].endswith("/_manifest.json")
     assert keys[0].startswith(f"raw/panel/dt=2026-11-28/run={manifest['run_id']}/")
-    assert {f["engine"]: f["rows"] for f in manifest["files"]} == {"openai": 144, "gemini": 144}
+    prompts, _ = handler.load_prompts()
+    n = len(prompts["prompts"]) * prompts["samples_per_prompt"]
+    assert {f["engine"]: f["rows"] for f in manifest["files"]} == {"openai": n, "gemini": n}
 
 
 def test_prompt_version_is_sha256_of_file(fake_engines):
@@ -123,15 +125,19 @@ def test_prompt_version_is_sha256_of_file(fake_engines):
     assert {r["prompt_version"] for r in s3.jsonl("openai.jsonl")} == {expected}
 
 
-def test_starter_prompts_are_valid():
+def test_panel_prompts_are_valid():
+    """The WildChat prompt set (SPEC §8.5): 4 categories, at most 12 each, traceable ids."""
     prompts, _ = handler.load_prompts()
     ids = [p["id"] for p in prompts["prompts"]]
-    assert len(ids) == len(set(ids)) == 72
+    assert len(ids) == len(set(ids))
     assert prompts["samples_per_prompt"] == 2
     per_category = {}
     for p in prompts["prompts"]:
         per_category[p["category"]] = per_category.get(p["category"], 0) + 1
-    assert set(per_category.values()) == {12} and len(per_category) == 6
+        assert p["id"].startswith("wc-") and p["text"].strip()
+        assert set(p["source"]) == {"conversation_id", "turn_index"}
+    assert set(per_category) == {"laptops", "cars", "graphics_cards", "smartphones"}
+    assert all(1 <= n <= 12 for n in per_category.values())
 
 
 def test_engines_filter_runs_only_requested_engine(fake_engines):
@@ -157,7 +163,8 @@ def test_high_error_rate_raises_after_files_are_written(fake_engines):
         )
     assert s3.puts[-1][0].endswith("/_manifest.json")
     rows = s3.jsonl("gemini.jsonl")
-    assert len(rows) == 144 and all(r["status"] == "error" for r in rows)
+    prompts, _ = handler.load_prompts()
+    assert len(rows) == len(prompts["prompts"]) * prompts["samples_per_prompt"] and all(r["status"] == "error" for r in rows)
     assert all("401" in r["error_message"] for r in rows)
     assert all(r["status"] == "ok" for r in s3.jsonl("openai.jsonl"))
 
@@ -221,8 +228,9 @@ def test_near_deadline_writes_error_rows_instead_of_calling(fake_engines):
 
 def test_request_params_record_sent_and_effective(fake_engines):
     _, _, s3 = run({"engines": ["openai"]})
+    first = handler.load_prompts()[0]["prompts"][0]["text"]
     params = json.loads(s3.jsonl("openai.jsonl")[0]["request_params"])
-    assert params["sent"] == {"input": "What laptop should I buy for college?"}
+    assert params["sent"] == {"input": first}
     assert params["effective"] == {"temperature": 1.0}
 
 
