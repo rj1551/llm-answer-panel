@@ -28,7 +28,7 @@ def _complete(**overrides):
 
 def test_complete_reading_parses_and_stops_at_the_12th_keep():
     rows = _complete(cars=_rows("cars", ["reject"] + ["keep"] * PER_CATEGORY + [""],
-                                {1: "names_brand"}))
+                                {1: "wrong_category"}))
     decided = parse_decisions(rows)
     assert len(decided["cars"]) == PER_CATEGORY + 1
     assert len(decided["laptops"]) == PER_CATEGORY

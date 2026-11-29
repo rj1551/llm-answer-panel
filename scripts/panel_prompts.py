@@ -33,6 +33,7 @@ CATEGORIES = {"laptops": "wc-lap", "cars": "wc-car", "graphics_cards": "wc-gpu",
 REJECT_REASONS = {
     "personal": "shares personal details",
     "not_product": "not really a question about choosing a product",
+    "wrong_category": "a product question, but its main choice is in another category",
     "unreadable": "unreadable or garbled",
     "names_brand": "names a brand or model the matcher missed (e.g. a model number)",
     "needs_context": "leans on the earlier conversation, so it can't stand alone",
