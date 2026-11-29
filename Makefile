@@ -1,6 +1,6 @@
 .PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
 	seeds seeds-check label-sample label-import score-rules \
-	classify-labels score-llm prompts-draw prompts-build collector-build collector-lint deploy invoke
+	classify-labels score-llm prompts-draw prompts-build panel-load panel-drill-copy collector-build collector-lint deploy invoke
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -90,6 +90,17 @@ prompts-draw:
 prompts-build:
 	$(BIN)/python scripts/panel_prompts.py build
 	$(DBT) seed --profiles-dir . --select panel_prompt_draw
+
+# Panel write-audit-publish by hand (the sensor does this on its own): one engine's day,
+# e.g. make panel-load DATE=2026-11-27 ENGINE=openai. For the break-a-file drill, copy a
+# day to data/panel_drill/, break a file there, and load it from that folder:
+#   make panel-drill-copy DATE=2026-11-27
+#   PANEL_LOCAL_DIR=data/panel_drill make panel-load DATE=2026-11-27 ENGINE=openai
+panel-load:
+	$(ENV) $(BIN)/python -W ignore scripts/panel_ops.py load $(DATE) $(ENGINE)
+
+panel-drill-copy:
+	$(ENV) $(BIN)/python scripts/panel_ops.py copy $(DATE)
 
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check
