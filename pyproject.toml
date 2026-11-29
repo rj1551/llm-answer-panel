@@ -37,4 +37,5 @@ target-version = "py312"
 src = [".", "collector/src", "scripts", "analysis"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["orchestration", "engines", "handler", "build_seeds", "labels", "score_intent_rules"]
+known-first-party = ["orchestration", "engines", "handler", "build_seeds", "labels", "score_intent_rules",
+                      "ci_fixtures"]

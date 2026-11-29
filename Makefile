@@ -1,6 +1,7 @@
 .PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
 	seeds seeds-check label-sample label-import score-rules \
-	classify-labels score-llm prompts-draw prompts-build panel-load panel-drill-copy collector-build collector-lint deploy invoke
+	classify-labels score-llm prompts-draw prompts-build panel-load panel-drill-copy collector-build collector-lint deploy invoke \
+	ci-fixtures ci-build
 
 VENV := .venv
 BIN := $(VENV)/bin
@@ -105,8 +106,19 @@ panel-drill-copy:
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check
 	docker compose config --quiet
+	mkdir -p $(DAGSTER_HOME)
 	$(ENV) $(BIN)/dagster definitions validate -m orchestration.definitions
 	$(DBT) parse --profiles-dir .
+
+# CI (SPEC §10): load the synthetic fixtures into an EMPTY ClickHouse (the script refuses
+# a database that already holds raw rows), then build every model and test on them.
+# Locally, point it at a throwaway server, e.g. CLICKHOUSE_PORT=18123.
+ci-fixtures:
+	$(BIN)/python -W ignore scripts/ci_fixtures.py
+
+ci-build:
+	$(DBT) deps --profiles-dir .
+	$(DBT) build --profiles-dir . --vars '{ci_fixtures: true}'
 
 # --- Collector (AWS, us-east-2) ---------------------------------------------------------
 # sam build needs a python3.12 with pip on PATH; the venv provides one.

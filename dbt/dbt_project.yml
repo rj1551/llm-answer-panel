@@ -27,6 +27,9 @@ vars:
   # collector/src/prompts.yaml); everything else is a manual test run.
   panel_start_date: "2026-11-30"
   panel_prompt_version: "68ee63f0facdfb0f1e21c8e11b1345b6d1019f7bbb22389be6fe65ea16afe83b"
+  # CI builds on the synthetic fixtures in dbt/fixtures/ci/ (SPEC §10) and passes
+  # --vars '{ci_fixtures: true}'; tests that need the real WildChat load are skipped then.
+  ci_fixtures: false
 
 models:
   llm_answer_panel:

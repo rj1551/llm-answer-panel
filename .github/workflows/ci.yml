@@ -1,0 +1,70 @@
+# SPEC §10: every PR (and every push to main) must pass both jobs before it can merge;
+# a branch protection rule on main requires them.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: lint, unit tests, offline checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: make install
+      - name: ruff
+        run: make lint
+      - name: pytest
+        run: make test
+      - name: cfn-lint on the SAM template
+        run: make collector-lint
+      # brands.csv / intent rules sync check, docker compose config,
+      # dagster definitions validate, dbt parse.
+      - name: seeds sync, dagster definitions validate, dbt parse
+        run: make validate
+
+  dbt:
+    name: dbt build on fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      clickhouse:
+        # Same pinned image as docker-compose.yml.
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_USER: panel
+          CLICKHOUSE_PASSWORD: panel_local
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports:
+          - 8123:8123
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "clickhouse-client --user panel --password panel_local --query 'SELECT 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: make install
+      - name: load the synthetic fixtures
+        run: make ci-fixtures
+      - name: dbt deps and dbt build
+        run: make ci-build
