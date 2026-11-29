@@ -24,11 +24,17 @@ software or an app, as long as they are choosing between products or services.
 `is_commercial = no` for everything else, including:
 
 - writing tasks about products: ads, product descriptions, reviews, slogans, names
+- lists of top-selling, most popular or trending products or brands: market
+  information, not a choice for the person asking
 - questions about a product they already have: how to fix, set up or use it
 - school or quiz questions, maths word problems that mention prices
 - stories, role-play and jokes, even if a character goes shopping
 - investments (stocks, crypto, funds), loans, jobs, courses and travel plans
-- programming questions about which library, framework or language to use
+- programming questions about which library, framework, language or developer tool to
+  use (game engines, database tools, bootloaders, build tools)
+- factual questions about products: specs, which model replaced another, which
+  products contain or lack something
+- marketing and advertising strategy
 
 Judge the message alone. If it only makes sense with the earlier conversation,
 label what this message itself asks.
@@ -52,6 +58,7 @@ If a message spans several, pick the product the question is mainly about. Leave
 | "Which is better for a beginner, a gaming laptop or a desktop?" | yes, `laptops` | Choosing between product types still decides a purchase |
 | "Is ChatGPT Plus worth paying for?" | yes, `other` | A paid subscription they are deciding on |
 | "Should I learn React or Vue?" | no | A programming choice, not a product or service to buy |
+| "Top 10 best-selling guitar brands in 2023" | no | A top-seller list; **yes** if they ask which guitar to buy |
 | "What gift should I buy my dad who likes cars?" | yes, `other` | A purchase decision; `cars` only if they ask which car to buy |
 | "What GPU does a game need to run at 60 fps?" | no | A technical question; **yes**, `graphics_cards` if they ask which card to buy |
 
