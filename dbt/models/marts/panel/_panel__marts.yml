@@ -1,0 +1,99 @@
+version: 2
+
+models:
+  - name: fct_panel_mentions_daily
+    description: >
+      Grain: one row per panel day × engine × prompt × tracked brand. Of the prompt's ok
+      answers that day (n ≤ samples_per_prompt), how many name the brand, with a 95%
+      Wilson interval. Panel days only (is_panel).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [run_date, engine, prompt_id, brand]
+    columns:
+      - name: run_date
+        data_tests: [not_null]
+      - name: engine
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [openai, gemini]
+      - name: category
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [laptops, cars, graphics_cards, smartphones]
+      - name: brand
+        data_tests: [not_null]
+      - name: n
+        description: Ok answers for the prompt that day; error rows are not counted.
+      - name: k
+        description: Answers naming the brand or one of its aliases.
+      - name: rate
+        data_tests: [not_null]
+      - name: n_zero_citations
+        description: Of the n answers, how many came back with no citation (search skipped).
+
+  - name: fct_panel_category_daily
+    description: >
+      Grain: one row per panel day × engine × category × tracked brand, pooled across the
+      category's prompts. Daily mention rate, 95% Wilson interval (independence assumed),
+      plain p-chart and Laney p′ limits. Panel days only (is_panel).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [run_date, engine, category, brand]
+    columns:
+      - name: run_date
+        data_tests: [not_null]
+      - name: engine
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [openai, gemini]
+      - name: category
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [laptops, cars, graphics_cards, smartphones]
+      - name: rate
+        data_tests: [not_null]
+      - name: p_bar
+        description: Centre line, Σk / Σn over the series (engine × category × brand × prompt_version).
+        data_tests: [not_null]
+      - name: p_lcl
+        description: Plain p-chart lower limit, p̄ − 3σ_i, floored at 0.
+      - name: laney_lcl
+        description: Laney p′ lower limit, p̄ − 3σ_iσ_z, floored at 0; null before the second day.
+      - name: sigma_z
+        description: >
+          Mean moving range of the day z-scores / 1.128. Above 1 the days vary more than
+          binomial sampling explains (overdispersion), so Laney's limits are wider.
+      - name: models_returned
+        description: Distinct model_returned values that day, comma-joined; mark changes on the charts.
+
+  - name: fct_run_costs
+    description: >
+      Grain: one row per published run × engine. Calls, tokens, estimated cost (the
+      collector's price table, not the bill) and error rate. Error rows and manual test
+      days are included.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [run_id, engine]
+      # Write-audit-publish keeps one run per day and engine (SPEC §4).
+      - unique_combination:
+          arguments:
+            columns: [run_date, engine]
+    columns:
+      - name: run_id
+        data_tests: [not_null]
+      - name: calls
+        data_tests: [not_null]
+      - name: error_rate
+        data_tests: [not_null]
+      - name: est_cost_usd
+        description: Estimated, from a price table in the collector; check it against the dashboards.
+        data_tests: [not_null]
+      - name: is_panel
+        data_tests: [not_null]

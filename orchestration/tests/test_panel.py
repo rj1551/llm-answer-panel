@@ -227,3 +227,19 @@ def test_write_audit_publish_end_to_end(tmp_path, client):
     result = _wap(tmp_path)
     assert result.success
     assert _published(client) == (4, [rerun])
+
+
+def test_dbt_panel_vars_match_the_prompt_file():
+    # The marts test n ≤ panel_samples_per_prompt, and is_panel keys on the prompt file's
+    # hash; both must follow collector/src/prompts.yaml, or the panel days would vanish
+    # from the marts or their n test would be wrong.
+    import hashlib
+
+    import yaml
+
+    from orchestration.dbt_models import DBT_DIR
+
+    prompts = DBT_DIR.parent / "collector" / "src" / "prompts.yaml"
+    dbt_vars = yaml.safe_load((DBT_DIR / "dbt_project.yml").read_text())["vars"]
+    assert dbt_vars["panel_samples_per_prompt"] == yaml.safe_load(prompts.read_text())["samples_per_prompt"]
+    assert dbt_vars["panel_prompt_version"] == hashlib.sha256(prompts.read_bytes()).hexdigest()
