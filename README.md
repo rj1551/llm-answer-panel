@@ -1,0 +1,211 @@
+# LLM answer panel
+
+**How much of a brand's "AI visibility" number is real, and how much is noise?**
+
+AI-visibility tools sell numbers like "the model mentions your brand in 40% of answers",
+usually from a short, fixed prompt list run a few times. LLM answers are random and
+sensitive to wording, so that number has two sources of noise: **rerun noise** (ask the
+same question again, get a different answer) and **wording noise** (which questions you
+happened to ask). This project measures both directly, with a daily panel of real user
+questions sent to two LLM APIs with web search, and reports how many distinct prompts and
+how many reruns a trustworthy number needs.
+
+The stack: **Dagster + dbt + ClickHouse** on the laptop, an **AWS Lambda** collector in the
+cloud, raw data in **Cloudflare R2**, and **WildChat-4.8M** as the source of real prompt
+wording.
+
+> Results describe specific models called through the official APIs with web search
+> (OpenAI `gpt-6-luna`, Google `gemini-3.5-flash-lite`), **not** the ChatGPT or Gemini
+> consumer apps, which add their own system prompts, memory and personalization.
+
+## Status
+
+| Part | State |
+|---|---|
+| Daily collector | Running: 21 scheduled days, 2026-11-30 to 2026-12-20, 14:00 UTC; the schedule ends itself |
+| Write-audit-publish, dbt staging and intermediate models, CI | Built and tested |
+| WildChat finding | Done, below |
+| Panel findings (sample-size curve, ρ, Laney p′-charts) | After day 21; this README gets the charts then |
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph aws["AWS us-east-2 · runs while the laptop is off"]
+        sched["EventBridge Scheduler<br/>daily 14:00 UTC, end date set"] --> lambda["Lambda collector<br/>no VPC, retries off"]
+        ssm[("Parameter Store<br/>API keys")] -.-> lambda
+        lambda --> apis["OpenAI Responses API + web_search<br/>Gemini API + Search grounding"]
+        lambda --> alarm["CloudWatch alarms → email<br/>errors, error rate > 10%, no run in 26 h"]
+    end
+
+    lambda -->|"JSONL per engine, manifest written last"| r2[("Cloudflare R2<br/>raw/panel/dt=YYYY-MM-DD/run=…<br/>immutable")]
+
+    subgraph laptop["Laptop · whenever it is on"]
+        sensor["Dagster sensor<br/>new manifests"] --> write["write<br/>staging.panel_responses"]
+        write --> audit{"6 blocking<br/>audit checks"}
+        audit -->|pass| publish["publish: REPLACE PARTITION<br/>raw.panel_responses"]
+        audit -->|fail| stop["nothing published"]
+        hf[("WildChat-4.8M parquet<br/>Hugging Face, pinned revision")] --> wc["Dagster asset<br/>raw.wildchat_conversations"]
+        wc --> llm["LLM intent classifier<br/>raw.wildchat_intent_llm"]
+        publish --> dbt["dbt: staging → intermediate → marts<br/>every dbt test is a Dagster asset check"]
+        wc --> dbt
+        llm --> dbt
+        dbt --> analysis["analysis/ · Python<br/>bootstrap, ρ, n_eff, charts"]
+    end
+
+    r2 --> sensor
+```
+
+**Collection and processing are separate jobs.** Collection has to happen every day,
+because an answer belongs to the day it was generated and a missed day can never be
+backfilled, so it runs in the cloud. Processing can happen whenever the laptop is on: the
+raw files wait in R2, and the Dagster sensor catches up on any days it missed.
+
+**Write-audit-publish.** Each `(run_date, engine)` is loaded into a staging table and
+audited: schema, exact row count against the run's manifest, no duplicate calls, exactly
+one `run_id`, error rate ≤ 10%, no empty `ok` answers. Only if every blocking check passes
+does `ALTER TABLE … REPLACE PARTITION` swap that engine's day into the published table in
+one atomic step. Readers see the old day or the new one, never a mix, and reloading a day
+replaces it instead of duplicating it. Failed API calls are written as error rows, never
+dropped, so the row count can be exact and a failed call can't count as "brand not
+mentioned".
+
+## Why Lambda and R2
+
+| Choice | Why | Rejected |
+|---|---|---|
+| **Lambda + EventBridge Scheduler** | Runs with the laptop off, inside AWS's permanent free limits. The schedule carries an end date, so collection stops by itself at the budget, and retries are off, so one bad day can't become three paid runs | **GitHub Actions cron:** scheduled workflows can be delayed or skipped under load and are disabled after 60 days without activity, too risky when a missed day is lost for good. **Laptop cron:** misses days |
+| **No VPC** | The function only calls public APIs | A VPC would need a NAT gateway, about $30+ a month, for nothing |
+| **Cloudflare R2** | Free under 10 GB permanently, **no egress fees** for the daily download to the laptop, and it speaks the S3 API | **S3:** free credits run out and downloads are billed. Switching is a config change: the endpoint and bucket come from `.env` |
+| **Parameter Store (SecureString)** | Free standard tier, encrypted; the role can decrypt only through SSM (`kms:ViaService`) | **Secrets Manager:** $0.40 per secret a month for rotation this project doesn't need |
+| **Raw files immutable** | Each run writes new dated files under its own `run_id`; the manifest is written last, so a half-written run is never loaded | Overwriting a day would destroy the evidence an audit failure needs |
+
+## ClickHouse ordering keys
+
+A MergeTree table is stored sorted by its `ORDER BY` key, which is also its sparse primary
+index, and split into parts by `PARTITION BY`. The choices:
+
+| Table | `PARTITION BY` | `ORDER BY` | Why |
+|---|---|---|---|
+| `raw.panel_responses` (and `staging.`) | `(run_date, engine)` | `(category, prompt_id, run_id, sample_idx)` | The partition is the unit of publishing: one engine's day is swapped atomically, so a Gemini outage never blocks OpenAI's data. `run_date` and `engine` are constant inside a partition, so repeating them in the sort key would add nothing; the marts group by category and prompt. Staging and raw share the exact structure, which `REPLACE PARTITION` requires |
+| `raw.wildchat_conversations` | `source_file` | `(timestamp, conversation_id)` | One partition per parquet file makes the 15 GB load resumable and each file reloadable on its own. Time first, because the analysis window is a time filter |
+| `raw.wildchat_intent_llm` | none | `(classifier_version, conversation_id, turn_index, classified_at)` | Append-only, one row per attempt. Every read filters to one classifier version and takes each message's latest judgment |
+| `stg_wildchat__turns` (dbt) | none | `(conversation_id, turn_index)` | The model's grain. Joins from tagged messages to their text and to the next message (the reply) are lookups on this key |
+| `stg_panel__responses` (dbt) | none | `(run_date, engine, category, prompt_id, run_id, sample_idx)` | Daily series per engine and category are the panel's main reads |
+
+**At larger scale:** day × engine partitions are fine here (42 over the panel). Over years
+you'd partition by month and swap at a finer level, because thousands of small partitions
+slow merges. And every dbt model here is a full-refresh table (about 3,900 panel rows
+rebuild in under a second). A typical "new rows only" incremental model would silently keep
+the old version of a republished day, so at scale the right tool is
+`incremental_strategy='insert_overwrite'` by partition.
+
+## WildChat finding
+
+WildChat is a public chatbot that gave free access to OpenAI models through the API. The
+analysis uses English user messages from **April 2023 to August 2024** (after that, traffic
+looks scripted), at most **5 messages per user** (`hashed_ip`), so one heavy user can't
+dominate: 347,889 messages from 127,982 users. These answers came from 2023–24 models
+(about two-thirds GPT-3.5) **without web search**, so they are a separate finding and are
+never compared with the panel's rates.
+
+**1. About 1 in 100 messages is a product-buying question, and that estimate is very
+uncertain.** Against 200 hand-labeled messages (stratified, weighted by stratum size), the
+commercial share is **1.1%, 95% interval 0.2% – 4.8%**. The interval is wide because the
+untagged stratum (346,969 messages) held one commercial message among its 100 labels.
+
+The pipeline's detector (a keyword prefilter, then an LLM classifier) has **precision 0.875
+[0.75, 0.95]** but **recall only 0.08 [0.02, 0.43]**: it finds 415 messages, a small, precise
+slice of the true total. The unweighted recall on the same 200 labels would read **0.875**,
+because a 50/50 sample over-represents the messages the rules already flag. That gap is why
+every share in this project carries its denominator.
+
+**2. Which brands the answers name** (replies to commercial questions in each category;
+mention rate with a 95% Wilson interval):
+
+| Category | Replies (users) | Most-mentioned brands |
+|---|---|---|
+| Laptops | 31 (23) | Dell 52% [35, 68] · ASUS 48% [32, 65] · HP 48% [32, 65] · Lenovo 39% [24, 56] |
+| Cars | 32 (29) | Toyota 44% [28, 61] · Ford 31% [18, 49] · Honda 31% [18, 49] · Chevrolet 28% [16, 45] |
+| Smartphones | 26 (21) | Samsung 42% [26, 61] · Xiaomi 38% [22, 57] · Apple 27% [14, 46] · Google and Motorola 23% [11, 42] |
+| Graphics cards | 9 (9) | NVIDIA 89% [56, 98] · AMD 56% [27, 81] |
+
+With 9 to 32 replies per category the intervals overlap heavily: the order inside a
+category is mostly not significant, which is the panel's whole point in miniature.
+Replies from one user aren't independent, so these intervals are slightly too narrow. Full
+table: `analytics.fct_wildchat_brand_share` (`make build`); scores: `make score-llm`.
+
+## Limits
+
+- **API models, not apps.** Consumer apps add system prompts, memory and personalization;
+  nothing here measures them.
+- **One model version, no snapshot.** `gpt-6-luna` has no dated snapshot, so OpenAI can
+  change it mid-panel. `model_returned` is recorded on every row and a daily check warns on
+  a change, but can't prevent one.
+- **Search isn't forced.** Gemini decides per answer whether to search and sometimes doesn't
+  (2 of 10 in a test), so part of its answers come from model memory. A daily check tracks
+  the share of answers with no citations.
+- **Small panel.** 46 prompts × 2 samples × 21 days. 2 samples is the minimum that measures
+  rerun noise; graphics cards has 10 prompts, because only 10 of its candidates were real,
+  brand-free questions.
+- **The prompts are WildChat questions from 2023–24**, chosen at random from automatic
+  filters and read by hand only to reject (with a logged reason). They are real wording, but
+  from one chatbot's English-speaking users, not a sample of all shoppers.
+- **Simple brand matcher.** Case-insensitive whole-word match on a brand or its aliases.
+  It's transparent but blunt: "Apple" the fruit would count, and "Mac" without "MacBook"
+  doesn't count as Apple (a bare "mac" would also match "MAC address"). Brand names that are
+  ordinary words (On, Nothing, Framework) only match multiword aliases.
+- **The WildChat finding is small and old:** 9–32 replies per category, from models without
+  web search. The classifier's instructions were clarified while looking at the same labels
+  it is scored on, so its true precision is probably a little lower than 0.875.
+- **Estimated costs** in the data come from a price table in the code; real spend is checked
+  on the providers' dashboards.
+
+## Running it
+
+Needs Docker, Python 3.12 and `make`.
+
+```bash
+make install        # venv with pinned dbt, Dagster, ClickHouse client
+make up             # ClickHouse (localhost:8123) + Dagster UI on :3000
+make load-wildchat  # one-time: 86 parquet files, about 15 GB, no API calls
+make build          # every dbt model and test (WildChat turns take about 4 minutes)
+make test           # Python unit tests; make validate for the offline checks
+```
+
+Create a `.env` with these keys (names only; never commit values): `CLICKHOUSE_HOST`,
+`CLICKHOUSE_PORT`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` (all optional, defaults match
+`docker-compose.yml`), `R2_ENDPOINT_URL`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY` (Dagster reads the panel files), `ALERT_EMAIL` (`make deploy`) and
+`OPENAI_API_KEY` (the WildChat classifier). The Lambda reads its API keys from Parameter
+Store, never from `.env`. Deploying the collector: `make deploy` (SAM, us-east-2); it stays
+disabled unless you pass `COLLECTION_ENABLED=true` with an end date.
+
+CI runs on every pull request, and `main` requires it: `ruff`, `pytest`, `cfn-lint` on the SAM
+template, `dagster definitions validate`, the brand-list sync check, and `dbt build` on
+synthetic fixtures in a ClickHouse service container.
+
+## Repository
+
+```
+collector/      Lambda handler, engines, prompts.yaml, brands.yaml, SAM template, tests
+orchestration/  Dagster: WildChat load, intent classifier, panel write-audit-publish, sensor
+dbt/            models (staging, intermediate, marts), seeds, tests, fixtures/ci
+analysis/       scoring and (after day 21) the panel statistics
+scripts/        seed generation, labeling, prompt draw, CI fixture loader
+SPEC.md         the design and its reasoning;  DECISIONS.md  every choice, with why
+LABELING.md     the hand-labeling guide;       PLAN.md       the build sessions
+```
+
+## Data and credit
+
+WildChat-4.8M by the Allen Institute for AI ([`allenai/WildChat-4.8M`](https://huggingface.co/datasets/allenai/WildChat-4.8M)),
+licensed **ODC-BY**. This repo publishes aggregate figures only and never conversation
+text, with one stated exception: the 46 panel prompts in `collector/src/prompts.yaml` are
+short product questions taken verbatim from WildChat (ODC-BY allows redistribution with
+attribution), each with its source ids. The hand labels and the prompt-draw log in
+`dbt/seeds/` hold ids and decisions only.
+
+Panel answers are collected through the official APIs only. Gemini runs on the paid tier,
+which doesn't use prompts or answers to improve Google's products; OpenAI requests set
+`store: false`.
