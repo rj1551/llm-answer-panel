@@ -287,3 +287,81 @@ def p_chart(k: np.ndarray, n: np.ndarray) -> ControlChart:
 
     laney = outside(3 * sigma * sigma_z) if not math.isnan(sigma_z) else np.zeros_like(eligible)
     return ControlChart(float(p_bar), sigma_z, eligible, outside(3 * sigma), laney)
+
+
+def fisher_exact(k1: int, n1: int, k2: int, n2: int) -> float:
+    """Two-sided Fisher exact test p-value for k1 of n1 vs k2 of n2 (2 × 2 table).
+
+    Sums the hypergeometric probabilities of every table with the same margins that is no
+    more likely than the observed one (the usual two-sided definition).
+    """
+    total_k, total = k1 + k2, n1 + n2
+    if n1 == 0 or n2 == 0 or total_k in (0, total):
+        return 1.0
+
+    def log_p(x: int) -> float:
+        return (_log_comb(n1, x) + _log_comb(n2, total_k - x) - _log_comb(total, total_k))
+
+    lo, hi = max(0, total_k - n2), min(n1, total_k)
+    observed = log_p(k1)
+    probs = [log_p(x) for x in range(lo, hi + 1)]
+    return float(min(1.0, sum(math.exp(lp) for lp in probs if lp <= observed + 1e-9)))
+
+
+def _log_comb(n: int, r: int) -> float:
+    return math.lgamma(n + 1) - math.lgamma(r + 1) - math.lgamma(n - r + 1)
+
+
+# The weekly check flags at the same false-alarm rate as a 3σ control limit.
+WEEKLY_ALPHA = 0.0027
+
+
+@dataclass(frozen=True)
+class WeekShift:
+    week: int  # 1-based, 7-day blocks from the panel start
+    days: int  # days of data in the week (fewer while it is in progress)
+    k: int
+    n: int
+    k_before: int  # all earlier weeks pooled
+    n_before: int
+    p_value: float
+
+    @property
+    def rate(self) -> float:
+        return self.k / self.n if self.n else math.nan
+
+    @property
+    def rate_before(self) -> float:
+        return self.k_before / self.n_before if self.n_before else math.nan
+
+    @property
+    def flagged(self) -> bool:
+        return self.p_value < WEEKLY_ALPHA
+
+
+def weekly_shifts(day_index: np.ndarray, k: np.ndarray, n: np.ndarray,
+                  week_len: int = 7) -> list[WeekShift]:
+    """Each week's pooled rate against all earlier weeks, by Fisher's exact test
+    (DECISIONS #224). Week 1 is the first baseline, so it has no test.
+
+    For brands the daily charts can't flag (fewer than 5 expected mentions or non-mentions
+    a day, #217): a week pools about 168 answers, enough for an exact test to see a real
+    shift a few days late instead of not at all. Comparing with the *earlier* weeks, not
+    the rest of the panel, flags a change once, in the week it happens: against the rest,
+    the weeks before a drop would look high too. `day_index` is 0 for the first panel day.
+    The same prompts are asked every week, so differences between prompts don't make weeks
+    differ; answers moving together within a day would, which makes this a little
+    optimistic, like the daily charts.
+    """
+    day_index = np.asarray(day_index)
+    k = np.asarray(k, dtype=int)
+    n = np.asarray(n, dtype=int)
+    weeks = day_index // week_len
+    out = []
+    for w in np.unique(weeks)[1:]:
+        inside, before = weeks == w, weeks < w
+        kw, nw = int(k[inside].sum()), int(n[inside].sum())
+        kr, nr = int(k[before].sum()), int(n[before].sum())
+        out.append(WeekShift(int(w) + 1, int(inside.sum()), kw, nw, kr, nr,
+                             fisher_exact(kw, nw, kr, nr)))
+    return out

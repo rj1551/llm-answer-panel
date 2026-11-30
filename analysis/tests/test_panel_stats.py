@@ -8,11 +8,13 @@ from panel_stats import (
     adjusted_wilson,
     budget_half_width,
     cluster_bootstrap,
+    fisher_exact,
     p_chart,
     pooled_rho,
     pooled_rho_interval,
     t975,
     variance_components,
+    weekly_shifts,
     wilson,
     wilson_half_width,
 )
@@ -214,3 +216,34 @@ def test_fixed_prompts_make_laney_narrow_the_limits():
     rng = np.random.default_rng(15)
     sz = [p_chart(*_days(rng, 0.4, 0.5)).sigma_z for _ in range(300)]
     assert np.median(sz) < 0.9
+
+
+def test_fisher_exact_matches_known_values():
+    # The tea-tasting table [[3, 1], [1, 3]]: two-sided p = 0.4857.
+    assert fisher_exact(3, 4, 1, 4) == pytest.approx(0.4857, abs=1e-4)
+    # [[10, 0], [0, 10]]: p = 2 / C(20, 10) = 1.08e-5.
+    assert fisher_exact(10, 10, 0, 10) == pytest.approx(2 / math.comb(20, 10), rel=1e-6)
+    assert fisher_exact(0, 5, 0, 7) == 1.0
+
+
+def test_weekly_shift_catches_what_the_daily_chart_cannot():
+    # A 95% brand (too common for daily limits at 24 answers) drops to 60% in week 3.
+    days = np.arange(21)
+    n = np.full(21, 24)
+    k = np.where(days < 14, 23, 14)
+    assert not p_chart(k[:14], n[:14]).eligible.any()  # the daily chart is blind here
+    shifts = weekly_shifts(days, k, n)
+    assert [s.week for s in shifts] == [2, 3]  # week 1 is the baseline
+    assert shifts[1].flagged and not shifts[0].flagged  # flagged once, where it happened
+
+
+def test_weekly_shift_needs_two_weeks_and_rarely_flags_noise():
+    assert weekly_shifts(np.arange(5), np.ones(5), np.full(5, 24)) == []
+    rng = np.random.default_rng(16)
+    flags = tests = 0
+    for _ in range(500):
+        k, n = _days(rng, 0.03, 0.3)
+        shifts = weekly_shifts(np.arange(21), k, n)
+        flags += sum(s.flagged for s in shifts)
+        tests += len(shifts)
+    assert flags / tests < 0.01
