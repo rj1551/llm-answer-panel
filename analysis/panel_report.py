@@ -7,9 +7,10 @@ Reads analytics.fct_panel_mentions_daily, fct_panel_category_daily and stg_panel
 (panel days only) and writes to --out (gitignored; session 11 moves the final charts into
 the README):
 
-- brand_rates.csv: engine × category × brand × prompt set: n, k, rate, Wilson and cluster
-  bootstrap intervals, design effect, n_eff, the brand's ρ
-- rho.csv: engine × category × prompt set: pooled ρ, answers per prompt, design effect
+- brand_rates.csv: engine × category × brand × prompt set: n, k, rate, the design-adjusted
+  Wilson interval (headline), plain Wilson, the cluster bootstrap, design effect, n_eff, ρ
+- rho.csv: engine × category × prompt set: pooled ρ with its interval, answers per
+  prompt, design effect
 - sensitivity.csv: how far each rate moves without the non-US or past-year prompts
 - control_summary.csv: brand-days outside the plain p-chart and the Laney p′ limits
 - zero_citations.csv: share of ok answers without a citation, engine × category
@@ -33,9 +34,11 @@ from pathlib import Path
 import numpy as np
 
 from panel_stats import (
+    adjusted_wilson,
     budget_half_width,
     cluster_bootstrap,
     pooled_rho,
+    pooled_rho_interval,
     variance_components,
     wilson,
     wilson_half_width,
@@ -76,15 +79,16 @@ def load(client) -> dict:
         from analytics.fct_panel_mentions_daily""").result_rows
     daily = client.query("""
         select engine, category, brand, run_date, n, rate, p_bar, p_lcl, p_ucl,
-               laney_lcl, laney_ucl, outside_p_limits, outside_laney_limits,
+               laney_lcl, laney_ucl, chart_eligible, outside_p_limits, outside_laney_limits,
                models_returned, prompt_version
         from analytics.fct_panel_category_daily
         order by engine, category, brand, run_date""").named_results()
+    # Per prompt, so the share's interval can allow for clustering (DECISIONS #221).
     citations = client.query("""
-        select engine, category, count() as answers, countIf(n_citations = 0) as zero
+        select engine, category, prompt_id, count() as answers, countIf(n_citations = 0) as zero
         from analytics.stg_panel__responses
         where is_panel and status = 'ok'
-        group by engine, category""").result_rows
+        group by engine, category, prompt_id""").result_rows
     return {"cells": cells, "daily": list(daily), "citations": citations}
 
 
@@ -111,38 +115,59 @@ def series_arrays(cells, drop: set[str]):
 
 
 def brand_rates(cells, draws: int, seed: int = 0) -> tuple[list[dict], list[dict]]:
+    """Per brand: Wilson, the design-adjusted Wilson (headline, DECISIONS #216) and the
+    cluster bootstrap (cross-check); per engine × category: pooled ρ with its interval."""
     rates, rhos = [], []
     for set_name, drop in PROMPT_SETS.items():
-        parts = defaultdict(list)
-        for (engine, category, brand), (prompts, days, n, k) in sorted(
-                series_arrays(cells, drop).items()):
-            big_n, big_k = int(n.sum()), int(k.sum())
-            if big_n == 0:
-                continue
-            w_low, w_high = wilson(big_k, big_n)
-            # One generator per series, so a row doesn't depend on which others ran first.
-            boot = cluster_bootstrap(n, k, draws, np.random.default_rng([seed, hash_key(
-                set_name, engine, category, brand)]))
-            var = variance_components(n.sum(axis=1), k.sum(axis=1))
-            parts[(engine, category)].append(var)
-            rates.append({
-                "prompt_set": set_name, "engine": engine, "category": category,
-                "brand": brand, "prompts": len(prompts), "days": len(days), "n": big_n,
-                "k": big_k, "rate": big_k / big_n, "wilson_low": w_low, "wilson_high": w_high,
-                "boot_low": boot.low, "boot_high": boot.high,
-                "design_effect": boot.design_effect, "n_eff": boot.n_eff, "rho": var.rho,
-            })
-        for (engine, category), vs in sorted(parts.items()):
-            ok = [v for v in vs if not math.isnan(v.within)]
+        series = series_arrays(cells, drop)
+        groups = defaultdict(dict)
+        for (engine, category, brand), arrays in series.items():
+            groups[(engine, category)][brand] = arrays
+        for (engine, category), brands in sorted(groups.items()):
+            # Brands × prompts totals on one prompt axis (every brand has every answer).
+            prompts = sorted({p for ps, *_ in brands.values() for p in ps})
+            col = {p: i for i, p in enumerate(prompts)}
+            tot_n = np.zeros((len(brands), len(prompts)))
+            tot_k = np.zeros_like(tot_n)
+            names = sorted(brands)
+            for b, brand in enumerate(names):
+                ps, _, n, k = brands[brand]
+                for i, p in enumerate(ps):
+                    tot_n[b, col[p]], tot_k[b, col[p]] = n[i].sum(), k[i].sum()
+            parts = [variance_components(tot_n[b], tot_k[b]) for b in range(len(names))]
+            ok = [v for v in parts if not math.isnan(v.within)]
             n0 = float(np.mean([v.n0 for v in ok])) if ok else math.nan
-            rho = pooled_rho(vs)
+            rho = pooled_rho(parts)
+            rho_low, rho_high = pooled_rho_interval(
+                tot_n, tot_k, draws=max(200, draws // 4),
+                rng=np.random.default_rng([seed, hash_key(set_name, engine, category)]))
+            category_deff = 1 + (n0 - 1) * rho if ok else math.nan
             rhos.append({
                 "prompt_set": set_name, "engine": engine, "category": category,
-                "brands": len(vs), "brands_with_variance": len(ok),
-                "prompts": max((v.n_prompts for v in vs), default=0),
-                "answers_per_prompt": n0, "rho": rho,
-                "design_effect": 1 + (n0 - 1) * rho if ok else math.nan,
+                "brands": len(names), "brands_with_variance": len(ok),
+                "prompts": len(prompts), "answers_per_prompt": n0, "rho": rho,
+                "rho_low": rho_low, "rho_high": rho_high, "design_effect": category_deff,
             })
+            for b, brand in enumerate(names):
+                ps, days, n, k = brands[brand]
+                big_n, big_k = int(n.sum()), int(k.sum())
+                if big_n == 0:
+                    continue
+                w_low, w_high = wilson(big_k, big_n)
+                adj = adjusted_wilson(n, k, fallback_design_effect=category_deff)
+                # One generator per series, so a row doesn't depend on which others ran.
+                boot = cluster_bootstrap(n, k, draws, np.random.default_rng([seed, hash_key(
+                    set_name, engine, category, brand)]))
+                rates.append({
+                    "prompt_set": set_name, "engine": engine, "category": category,
+                    "brand": brand, "prompts": len(ps), "days": len(days), "n": big_n,
+                    "k": big_k, "rate": big_k / big_n,
+                    "wilson_low": w_low, "wilson_high": w_high,
+                    "adj_low": adj.low, "adj_high": adj.high,
+                    "design_effect": adj.design_effect, "n_eff": adj.n_eff,
+                    "boot_low": boot.low, "boot_high": boot.high,
+                    "boot_design_effect": boot.design_effect, "rho": parts[b].rho,
+                })
     return rates, rhos
 
 
@@ -164,7 +189,9 @@ def sensitivity(rates: list[dict]) -> list[dict]:
         out.append({"prompt_set": r["prompt_set"], "engine": r["engine"],
                     "category": r["category"], "brand": r["brand"], "rate_all": b["rate"],
                     "rate": r["rate"], "change": r["rate"] - b["rate"],
-                    "outside_all_interval": not (b["boot_low"] <= r["rate"] <= b["boot_high"])})
+                    # For scale only: the subset is part of the full set, so a move beyond
+                    # this is not a significance test (DECISIONS #222).
+                    "all_half_width": (b["adj_high"] - b["adj_low"]) / 2})
     return out
 
 
@@ -174,14 +201,17 @@ def control_summary(daily: list[dict]) -> list[dict]:
         groups[(d["engine"], d["category"])].append(d)
     out = []
     for (engine, category), rows in sorted(groups.items()):
-        laney = [r for r in rows if r["outside_laney_limits"] is not None]
+        # Only brand-days common enough for normal limits are flagged (DECISIONS #217).
+        eligible = [r for r in rows if r["chart_eligible"]]
+        laney = [r for r in eligible if r["outside_laney_limits"] is not None]
         out.append({
             "engine": engine, "category": category,
             "days": len({r["run_date"] for r in rows}), "brand_days": len(rows),
-            "outside_p": sum(bool(r["outside_p_limits"]) for r in rows),
+            "eligible_brand_days": len(eligible),
+            "outside_p": sum(bool(r["outside_p_limits"]) for r in eligible),
             "laney_brand_days": len(laney),
             "outside_laney": sum(bool(r["outside_laney_limits"]) for r in laney),
-            "expected_by_chance": EXPECTED_OUTSIDE * len(rows),
+            "expected_by_chance": EXPECTED_OUTSIDE * len(eligible),
         })
     return out
 
@@ -206,10 +236,20 @@ def model_changes(daily: list[dict]) -> dict[str, list[tuple[date, str]]]:
 
 
 def zero_citations(citations) -> list[dict]:
-    return [{"engine": e, "category": c, "ok_answers": a, "zero_citations": z,
-             "share": z / a if a else math.nan,
-             "wilson_low": wilson(z, a)[0], "wilson_high": wilson(z, a)[1]}
-            for e, c, a, z in sorted(citations)]
+    """Share of ok answers with no citation per engine × category, with the clustered
+    interval: whether a search runs depends on the prompt (DECISIONS #221)."""
+    groups = defaultdict(list)
+    for engine, category, _prompt, answers, zero in citations:
+        groups[(engine, category)].append((answers, zero))
+    out = []
+    for (engine, category), rows in sorted(groups.items()):
+        n = np.array([a for a, _ in rows], dtype=float)
+        k = np.array([z for _, z in rows], dtype=float)
+        iv = adjusted_wilson(n, k)
+        out.append({"engine": engine, "category": category, "ok_answers": int(n.sum()),
+                    "zero_citations": int(k.sum()), "share": iv.rate,
+                    "low": iv.low, "high": iv.high})
+    return out
 
 
 # --- Charts --------------------------------------------------------------------------------
@@ -258,16 +298,17 @@ def chart_wilson_curve(plt, out: Path, rho: float) -> None:
 def chart_budget(plt, out: Path, rhos: list[dict]) -> None:
     """Prompts vs reruns at a fixed budget: 504 answers per engine and category."""
     budget, reruns = 504, [1, 2, 3, 4, 6, 7, 12, 14, 21, 42]
-    rho = {(r["engine"], r["category"]): r["rho"] for r in rhos if r["prompt_set"] == "all"}
+    rho = {(r["engine"], r["category"]): r for r in rhos if r["prompt_set"] == "all"}
     fig, axes = plt.subplots(1, 4, figsize=(10, 3.2), sharey=True)
     for ax, category in zip(axes, CATEGORIES):
         for engine in ENGINES:
-            r = rho.get((engine, category), math.nan)
-            if math.isnan(r):
+            row = rho.get((engine, category))
+            if not row or math.isnan(row["rho"]):
                 continue
-            hw = [budget_half_width(0.5, r, budget // m, m) * 100 for m in reruns]
+            hw = [budget_half_width(0.5, row["rho"], budget // m, m) * 100 for m in reruns]
             ax.plot(reruns, hw, color=ENGINE_COLOR[engine], marker="o", markersize=4,
-                    label=f"{LABEL[engine]} (ρ = {r:.2f})")
+                    label=f"{LABEL[engine]} ρ = {row['rho']:.2f} "
+                          f"[{row['rho_low']:.2f}–{row['rho_high']:.2f}]")
         ax.axvline(42, color=GRID, linewidth=1)
         ax.annotate("this panel", (42, 1), xycoords=("data", "axes fraction"), xytext=(-3, -3),
                     textcoords="offset points", ha="right", va="top", fontsize=7, color=INK_2)
@@ -278,13 +319,17 @@ def chart_budget(plt, out: Path, rhos: list[dict]) -> None:
     axes[0].set_ylabel("95% half-width at p = 0.5 (points)")
     fig.suptitle(f"Same {budget} answers: spread over more prompts, or rerun fewer",
                  color=INK, fontsize=11, fontweight="bold")
-    fig.tight_layout()
+    # DECISIONS #223: the left end needs 504 distinct prompts; graphics cards had 10.
+    fig.text(0.5, 0.01, "Assumes new prompts come from the same pool of real questions; "
+             "WildChat had only 10 usable graphics-card questions.", ha="center",
+             fontsize=7.5, color=INK_2)
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
     fig.savefig(out / "budget_tradeoff.png", dpi=160)
     plt.close(fig)
 
 
 def chart_intervals(plt, out: Path, rates: list[dict], top: int = 5) -> None:
-    """Wilson (independence) vs cluster bootstrap interval, top brands per category."""
+    """Wilson (independence) vs the design-adjusted interval, top brands per category."""
     rows = [r for r in rates if r["prompt_set"] == "all"]
     fig, axes = plt.subplots(2, 2, figsize=(10, 6.4))
     for ax, category in zip(axes.flat, CATEGORIES):
@@ -300,7 +345,7 @@ def chart_intervals(plt, out: Path, rates: list[dict], top: int = 5) -> None:
                 if not r:
                     continue
                 y = i + (j - 0.5) * 0.36
-                ax.plot([r["boot_low"] * 100, r["boot_high"] * 100], [y, y], linewidth=5,
+                ax.plot([r["adj_low"] * 100, r["adj_high"] * 100], [y, y], linewidth=5,
                         color=ENGINE_COLOR[engine], alpha=0.35, solid_capstyle="round")
                 ax.plot([r["wilson_low"] * 100, r["wilson_high"] * 100], [y, y], linewidth=1.5,
                         color=ENGINE_COLOR[engine], solid_capstyle="round")
@@ -314,7 +359,7 @@ def chart_intervals(plt, out: Path, rates: list[dict], top: int = 5) -> None:
                for e in ENGINES]
     handles += [plt.Line2D([], [], color=INK_2, linewidth=1.5, label="Wilson (independent)"),
                 plt.Line2D([], [], color=INK_2, linewidth=5, alpha=0.35,
-                           label="cluster bootstrap (prompts)")]
+                           label="adjusted for clustering by prompt")]
     fig.legend(handles=handles, loc="lower center", ncol=4)
     fig.suptitle("Wilson intervals are too narrow once answers cluster by prompt",
                  color=INK, fontsize=11, fontweight="bold")
@@ -368,6 +413,11 @@ def chart_control(plt, out: Path, daily: list[dict], changes: dict, top: int = 3
                           color=INK_2, linewidth=0.8, linestyles=(0, (2, 2)), label="centre p̄")
                 ax.plot(x, pct("rate"), color=INK, marker="o", markersize=4, linewidth=1.2,
                         label="daily rate")
+                rare = [xi for xi, d in zip(x, s) if not d["chart_eligible"]]
+                if rare:
+                    ax.plot(rare, [d["rate"] * 100 for d in s if not d["chart_eligible"]], "o",
+                            markersize=5, markerfacecolor=SURFACE, markeredgecolor=INK_2,
+                            label="too rare to flag (n·p̄ < 5)")
                 flagged = [d for d in s if d["outside_laney_limits"]]
                 ax.plot([datetime.combine(d["run_date"], time(12)) for d in flagged],
                         [d["rate"] * 100 for d in flagged],
@@ -385,8 +435,11 @@ def chart_control(plt, out: Path, daily: list[dict], changes: dict, top: int = 3
                              PANEL_START + timedelta(days=PANEL_DAYS)))
                 ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%b %d"))
                 ax.set_ylabel("mention rate (%)")
-        handles, labels = axes[0][0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="lower center", ncol=5)
+        seen = {}
+        for ax in axes.flat:
+            for h, label in zip(*ax.get_legend_handles_labels()):
+                seen.setdefault(label, h)
+        fig.legend(list(seen.values()), list(seen), loc="lower center", ncol=6)
         fig.autofmt_xdate()
         fig.suptitle(f"{LABEL[category]}: daily mention rate against its control limits",
                      color=INK, fontsize=11, fontweight="bold")
@@ -424,16 +477,19 @@ def summary_md(data, rates, rhos, sens, control, zero, changes) -> str:
              "## ρ per engine × category (all prompts)", "",
              ("ρ = share of a brand's mention-rate variance that comes from which prompt was "
               "asked; the rest is rerun noise. Pooled over the category's brands."), "",
-             "| Engine | Category | Prompts | Answers per prompt | ρ | Design effect |",
+             "| Engine | Category | Prompts | Answers per prompt | ρ [95%] | Design effect |",
              "|---|---|---|---|---|---|"]
     for r in rhos:
         if r["prompt_set"] == "all":
             lines.append(f"| {LABEL[r['engine']]} | {LABEL[r['category']]} | {r['prompts']} | "
-                         f"{r['answers_per_prompt']:.1f} | {r['rho']:.2f} | "
+                         f"{r['answers_per_prompt']:.1f} | {r['rho']:.2f} "
+                         f"[{r['rho_low']:.2f}, {r['rho_high']:.2f}] | "
                          f"{r['design_effect']:.2f} |")
-    lines += ["", "## Top brands: Wilson vs cluster bootstrap", "",
-              "| Engine | Category | Brand | n | Rate | Wilson | Cluster bootstrap | n_eff |",
-              "|---|---|---|---|---|---|---|---|"]
+    lines += ["", "## Top brands: three intervals", "",
+              ("Adjusted = Wilson on n_eff with a t quantile on prompts − 1 df (the headline); "
+               "Wilson assumes independent answers; the bootstrap is a cross-check."), "",
+              "| Engine | Category | Brand | n | Rate | Adjusted | Wilson | Bootstrap | n_eff |",
+              "|---|---|---|---|---|---|---|---|---|"]
     for engine in ENGINES:
         for category in CATEGORIES:
             top = sorted((r for r in rates if r["prompt_set"] == "all" and
@@ -442,12 +498,13 @@ def summary_md(data, rates, rhos, sens, control, zero, changes) -> str:
             for r in top:
                 lines.append(
                     f"| {LABEL[engine]} | {LABEL[category]} | {r['brand']} | {r['n']} | "
-                    f"{pct(r['rate'])} | {pct(r['wilson_low'])}–{pct(r['wilson_high'])} | "
+                    f"{pct(r['rate'])} | {pct(r['adj_low'])}–{pct(r['adj_high'])} | "
+                    f"{pct(r['wilson_low'])}–{pct(r['wilson_high'])} | "
                     f"{pct(r['boot_low'])}–{pct(r['boot_high'])} | {num(r['n_eff'])} |")
     lines += ["", "## Sensitivity: rates without some prompts", "",
-              ("Largest change in any brand's rate, and how many rates leave the all-prompts "
-               "cluster interval."), "",
-              "| Prompt set | Engine | Category | Largest change | Outside interval |",
+              ("Largest change in any brand's rate, beside that brand's all-prompts half-width "
+               "for scale. Descriptive only: the subset is part of the full set."), "",
+              "| Prompt set | Engine | Category | Largest change | All-prompts half-width |",
               "|---|---|---|---|---|"]
     groups = defaultdict(list)
     for s in sens:
@@ -458,24 +515,27 @@ def summary_md(data, rates, rhos, sens, control, zero, changes) -> str:
             continue  # the set drops no prompt in this category
         lines.append(f"| {ps} | {LABEL[engine]} | {LABEL[category]} | {big['brand']} "
                      f"{big['change'] * 100:+.1f} pts | "
-                     f"{sum(s['outside_all_interval'] for s in rows)} of {len(rows)} |")
+                     f"±{big['all_half_width'] * 100:.1f} pts |")
     lines += ["", "## Control charts", "",
-              f"Brand-days outside the limits, against {EXPECTED_OUTSIDE:.2%} expected by chance.",
-              "", "| Engine | Category | Days | Brand-days | Outside plain | Outside Laney |",
+              (f"Brand-days outside the limits, against {EXPECTED_OUTSIDE:.2%} expected by chance."
+               " Only brand-days with n·p̄ ≥ 5 and n·(1 − p̄) ≥ 5 are flagged."), "",
+              "| Engine | Category | Days | Flaggable brand-days | Outside plain | Outside Laney |",
               "|---|---|---|---|---|---|"]
     for c in control:
         laney = (f"{c['outside_laney']} of {c['laney_brand_days']}" if c["laney_brand_days"]
                  else "– (needs 2 days)")
         lines.append(f"| {LABEL[c['engine']]} | {LABEL[c['category']]} | {c['days']} | "
-                     f"{c['brand_days']} | {c['outside_p']} | {laney} |")
+                     f"{c['eligible_brand_days']} of {c['brand_days']} | {c['outside_p']} | "
+                     f"{laney} |")
     marks = [f"- {LABEL[e]} {d}: {w}" for e, ms in changes.items() for d, w in ms]
     lines += ["", "Model or prompt-set changes:", "", *(marks or ["- none"])]
     lines += ["", "## Answers without a citation (search skipped)", "",
-              "| Engine | Category | Ok answers | No citation | Share |", "|---|---|---|---|---|"]
+              "| Engine | Category | Ok answers | No citation | Share [adjusted 95%] |",
+              "|---|---|---|---|---|"]
     for z in zero:
         lines.append(f"| {LABEL[z['engine']]} | {LABEL[z['category']]} | {z['ok_answers']} | "
                      f"{z['zero_citations']} | {pct(z['share'])} "
-                     f"[{pct(z['wilson_low'])}, {pct(z['wilson_high'])}] |")
+                     f"[{pct(z['low'])}, {pct(z['high'])}] |")
     return "\n".join(lines) + "\n"
 
 
