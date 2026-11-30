@@ -22,7 +22,8 @@ wording.
 | Part | State |
 |---|---|
 | Daily collector | Running: 21 scheduled days, 2026-11-30 to 2026-12-20, 09:00 UTC; the schedule ends itself |
-| Write-audit-publish, dbt staging and intermediate models, CI | Built and tested |
+| Write-audit-publish, dbt models (staging to panel marts), CI | Built and tested |
+| Panel analysis code (intervals, ρ, control charts, weekly check) | Built, tested and checked by simulation; rerun as days arrive (`make panel-refresh`) |
 | WildChat finding | Done, below |
 | Panel findings (sample-size curve, ρ, Laney p′-charts) | After day 21; this README gets the charts then |
 
@@ -32,6 +33,7 @@ wording.
 |---|---|
 | **Reliable loads** | Write-audit-publish in [`orchestration/panel.py`](orchestration/panel.py): six blocking audit checks as Dagster asset checks, so a failed audit makes publishing impossible, and an atomic partition swap, so reloading a day is safe; [a break-a-file drill](#architecture) confirmed both |
 | **Data quality and alerting** | Warn-level checks against earlier days (model or prompt set changed, answer length shifted from the 7-day median, citations vanished, daily cost, freshness); CloudWatch alarms in [`collector/template.yaml`](collector/template.yaml) for errors, an error rate over 10%, and a day with no run |
+| **Statistics you can check** | [`analysis/panel_stats.py`](analysis/panel_stats.py): every interval, ρ estimate and control-chart rule is a pure function with unit tests, several of which re-run a simulation to show the method covers or flags at the rate it claims ([Problems found and fixed](#problems-found-and-fixed)) |
 | **Tested transformations** | dbt tests on every model's grain, plus tests that flattening neither drops nor adds rows ([`dbt/tests/`](dbt/tests)); Python unit tests for the collector, loaders, classifier and scoring |
 | **CI/CD** | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): required on `main`; runs `dbt build` on synthetic fixtures in a ClickHouse service container, `cfn-lint`, `dagster definitions validate`. The Lambda is deployed from a SAM template, never from the console |
 | **Cost control** | Budgets enforced in code and config, not by hand: the schedule's end date, retries off, a `max_calls` guard on the classifier, one search per answer ([Costs](#costs)) |
@@ -61,7 +63,7 @@ flowchart TB
         publish --> dbt["dbt: staging → intermediate → marts<br/>every dbt test is a Dagster asset check"]
         wc --> dbt
         llm --> dbt
-        dbt --> analysis["analysis/ · Python<br/>bootstrap, ρ, n_eff, charts"]
+        dbt --> analysis["analysis/ · Python<br/>adjusted intervals, ρ, n_eff,<br/>control charts, weekly check"]
     end
 
     r2 --> sensor
@@ -173,8 +175,8 @@ table: `analytics.fct_wildchat_brand_share` (`make build`); scores: `make score-
 
 | Item | Cost |
 |---|---|
-| OpenAI, 92 calls a day with web search | ≈ $1.04/day estimated, ≈ $22 for the 21 days; hard limit $40 on a dedicated project |
-| Gemini, 92 calls a day with grounding | ≈ $0.22/day in tokens; ≈ 3,400 searches over the panel, inside the 5,000 free each month; spend cap $20 |
+| OpenAI, 92 calls a day with web search | $0.99 on the first panel day (dashboard, matching the estimate), ≈ $21 for the 21 days; hard limit $40 on a dedicated project |
+| Gemini, 92 calls a day with grounding | $0.21 on the first panel day (tokens only); ≈ 3,600 searches over the panel, inside the 5,000 free each month; spend cap $20 |
 | WildChat intent classifier, one full run | $0.21 for 3,187 calls |
 | Lambda, Scheduler, Parameter Store, CloudWatch, R2 | $0 (permanent free limits; R2 under 10 GB with no egress fees) |
 
@@ -205,6 +207,29 @@ What kept it there:
   so the analysis window ends in August 2024.
 - **A deploy rolled back** because Scheduler rejected the end-date format. The template now
   validates the format, and `make deploy` refuses to enable the schedule without an end date.
+- **Automatic loads crashed on the laptop** for one engine on three days: two audit-check
+  steps died without a log, so nothing was published (the audit did its job). Dagster's
+  default executor starts a process per step, and both engines' runs start together; the
+  tests and the manual reload both run in one process, so only sensor runs failed. The
+  92-row job now runs in one process, verified by launching both engines at once.
+- **The bootstrap counted rerun noise twice.** The planned cluster bootstrap resampled
+  prompts, then days inside each prompt. A unit test with no clustering at all gave a
+  design effect of 1.66 instead of 1: a prompt's day-to-day wobble is already in its total.
+  It now resamples prompts only, and shocks shared by every prompt on one day are left to
+  the control charts.
+- **A simulation audit of the statistics** found three more problems before any finding
+  was reported:
+  - With 10–12 prompts, the bootstrap's "95%" intervals covered 86–92% of the time and
+    collapsed to a point when every answer agreed. Wilson on the effective sample size
+    with a t quantile covers 93–97% and is now the headline interval.
+  - Brands mentioned in only a few answers a day were flagged as "changes" on 2–5% of days
+    with nothing changing, against 0.27%. The daily charts now flag only brand-days with at
+    least 5 mentions and 5 non-mentions, and a weekly exact test covers the rest.
+  - The design said Laney widens the control limits because prompts differ. For a fixed
+    prompt set it usually narrows them (σ_z 0.6–0.9 in simulation): the same prompts every
+    day vary less than coin flips. Laney rescales to the observed spread either way.
+
+  Each problem now has a unit test that re-runs the simulation, so none can come back.
 
 ## Limits
 
@@ -222,10 +247,10 @@ What kept it there:
 - **Few prompts per category.** 10–12 prompts carry the information, so intervals are
   adjusted for clustering and use a t quantile (DECISIONS #216). Even so, in simulation a
   rare brand that only a few prompts mention was covered about 70% of the time, not 95%.
-  Brands mentioned in fewer than about 5 answers a day, or in all but 5, aren't flagged
-  on the daily control charts (#217); a weekly exact test watches them instead, so a shift
-  shows up days late rather than never (#224), and the prompts-vs-reruns trade-off assumes more real questions exist
-  (WildChat had only 10 usable graphics-card ones).
+  Brands mentioned in fewer than about 5 answers a day, or in all but 5, aren't flagged on
+  the daily control charts (#217); a weekly exact test watches them instead, so a shift
+  shows up days late rather than never (#224). The prompts-vs-reruns trade-off assumes more
+  real questions exist (WildChat had only 10 usable graphics-card ones).
 - **The prompts are WildChat questions from 2023–24**, chosen at random from automatic
   filters and read by hand only to reject (with a logged reason). They are real wording, but
   from one chatbot's English-speaking users, not a sample of all shoppers.
@@ -259,6 +284,8 @@ make up             # ClickHouse (localhost:8123) + Dagster UI on :3000
 make load-wildchat  # one-time: 86 parquet files, about 15 GB, no API calls
 make build          # every dbt model and test (WildChat turns take about 4 minutes)
 make test           # Python unit tests; make validate for the offline checks
+make panel-refresh  # during the panel: rebuild the panel marts, then the analysis
+                    # (tables, summary.md and charts in data/analysis/)
 ```
 
 Create a `.env` with these keys (names only; never commit values): `CLICKHOUSE_HOST`,
@@ -279,7 +306,7 @@ synthetic fixtures in a ClickHouse service container.
 collector/      Lambda handler, engines, prompts.yaml, brands.yaml, SAM template, tests
 orchestration/  Dagster: WildChat load, intent classifier, panel write-audit-publish, sensor
 dbt/            models (staging, intermediate, marts), seeds, tests, fixtures/ci
-analysis/       scoring and (after day 21) the panel statistics
+analysis/       intent-rule scoring; panel statistics and report (make analysis)
 scripts/        seed generation, labeling, prompt draw, CI fixture loader
 SPEC.md         the design and its reasoning;  DECISIONS.md  every choice, with why
 LABELING.md     the hand-labeling guide;       PLAN.md       the build sessions
