@@ -5,13 +5,24 @@ import pytest
 
 from panel_stats import (
     Variance,
+    adjusted_wilson,
     budget_half_width,
     cluster_bootstrap,
+    p_chart,
     pooled_rho,
+    pooled_rho_interval,
+    t975,
     variance_components,
     wilson,
     wilson_half_width,
 )
+
+
+def _prompts(rng, mu, rho, prompts=12, answers=42):
+    """Beta-binomial prompts: true rates with mean mu and intraclass correlation rho."""
+    a, b = mu * (1 / rho - 1), (1 - mu) * (1 / rho - 1)
+    rates = rng.beta(a, b, prompts)
+    return np.full(prompts, answers), rng.binomial(answers, rates), rates
 
 
 @pytest.mark.parametrize("k, n, low, high", [
@@ -127,3 +138,79 @@ def test_budget_reruns_help_only_without_clustering():
     assert budget_half_width(p, 1, 48, 2) == pytest.approx(budget_half_width(p, 0, 48, 1))
     # In between, spending the calls on prompts beats spending them on reruns.
     assert budget_half_width(p, 0.3, calls, 1) < budget_half_width(p, 0.3, calls // 4, 4)
+
+
+def test_t_quantiles_match_the_table_and_the_normal_limit():
+    assert t975(11) == 2.201 and t975(9) == 2.262
+    assert t975(60) == pytest.approx(2.000, abs=0.002) and t975(10_000) == pytest.approx(1.96, abs=1e-3)
+
+
+def test_adjusted_wilson_equals_wilson_without_clustering_apart_from_t():
+    # Equal rates in every prompt: no spread, design effect floored at 1.
+    iv = adjusted_wilson(np.full(12, 10), np.full(12, 5))
+    assert iv.design_effect == 1 and iv.n_eff == 120
+    assert (iv.low, iv.high) == pytest.approx(wilson(60, 120, t975(11)))
+
+
+def test_adjusted_wilson_never_collapses_when_every_answer_agrees():
+    iv = adjusted_wilson(np.full(10, 2), np.full(10, 2), fallback_design_effect=1.5)
+    assert iv.rate == 1 and iv.design_effect == 1.5 and iv.low < 0.9 and iv.high == 1
+
+
+def test_adjusted_wilson_covers_where_the_percentile_bootstrap_falls_short():
+    # Audit finding 1 (DECISIONS #216): 12 prompts × 42 answers, ρ = 0.3, rate 0.3.
+    rng = np.random.default_rng(11)
+    reps, mu, hit_adj, hit_boot = 400, 0.3, 0, 0
+    for _ in range(reps):
+        n, k, _ = _prompts(rng, mu, 0.3)
+        iv = adjusted_wilson(n, k)
+        hit_adj += iv.low <= mu <= iv.high
+        b = cluster_bootstrap(n, k, draws=400, rng=rng)
+        hit_boot += b.low <= mu <= b.high
+    assert hit_adj / reps >= 0.92
+    assert hit_boot / reps < hit_adj / reps
+
+
+def test_bootstrap_design_effect_is_floored_at_one():
+    # Identical prompts with binomial noise can give a spread below binomial by chance.
+    rng = np.random.default_rng(12)
+    effects = [cluster_bootstrap(np.full(12, 4), rng.binomial(4, 0.5, 12), draws=300,
+                                 rng=rng).design_effect for _ in range(30)]
+    assert min(effects) >= 1
+
+
+def test_rho_interval_brackets_the_estimate_and_is_wide_with_few_prompts():
+    rng = np.random.default_rng(13)
+    rows = [_prompts(rng, mu, 0.5) for mu in (0.2, 0.5, 0.7)]
+    n = np.array([r[0] for r in rows])
+    k = np.array([r[1] for r in rows])
+    rho = pooled_rho([variance_components(n[b], k[b]) for b in range(3)])
+    low, high = pooled_rho_interval(n, k, draws=300, rng=rng)
+    assert low <= rho <= high and high - low > 0.2
+
+
+def _days(rng, mu, rho, days=21, prompts=12, per_day=2):
+    """Fixed prompts asked `per_day` times a day, no real change: daily k and n."""
+    a, b = mu * (1 / rho - 1), (1 - mu) * (1 / rho - 1)
+    rates = rng.beta(a, b, prompts)
+    k = rng.binomial(per_day, rates[:, None], size=(prompts, days)).sum(axis=0)
+    return k, np.full(days, prompts * per_day)
+
+
+def test_rare_brands_are_not_flagged_and_common_ones_flag_near_the_nominal_rate():
+    # Audit finding 2 (DECISIONS #217): without the eligibility rule, a 1% brand had
+    # 1.7–4.9% of its days outside the Laney limits with nothing changing.
+    rng = np.random.default_rng(14)
+    rare = [p_chart(*_days(rng, 0.01, 0.3)) for _ in range(300)]
+    assert not any(c.eligible.any() for c in rare)
+    common = [p_chart(*_days(rng, 0.4, 0.3)) for _ in range(1500)]
+    flagged = sum(c.outside_laney.sum() for c in common) / (1500 * 21)
+    assert flagged < 0.006  # 0.27% nominal; well under the rare-brand rates
+
+
+def test_fixed_prompts_make_laney_narrow_the_limits():
+    # Audit finding 3 (DECISIONS #218): the same prompts every day vary *less* than
+    # binomial, so σ_z is below 1 and the Laney limits sit inside the plain ones.
+    rng = np.random.default_rng(15)
+    sz = [p_chart(*_days(rng, 0.4, 0.5)).sigma_z for _ in range(300)]
+    assert np.median(sz) < 0.9
