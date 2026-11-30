@@ -1,16 +1,20 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from panel_report import (
+    PANEL_START,
     PAST_YEAR,
     brand_rates,
     control_summary,
+    mart_disagreements,
     model_changes,
     sensitivity,
     series_arrays,
+    weekly_table,
     zero_citations,
 )
+from panel_stats import p_chart
 
 D1, D2 = date(2026, 11, 30), date(2026, 12, 1)
 # (engine, category, brand, prompt_id, run_date, n, k): two prompts × two days, plus a
@@ -73,3 +77,35 @@ def test_model_changes_marks_the_first_day_of_a_new_model_or_prompt_set():
     rows = [{"engine": "openai", "run_date": D1, "models_returned": "m1", "prompt_version": "v"},
             {"engine": "openai", "run_date": D2, "models_returned": "m2", "prompt_version": "w"}]
     assert model_changes(rows) == {"openai": [(D2, "model m1 → m2"), (D2, "prompt set changed")]}
+
+
+def _mart_rows(k, n, tamper=None):
+    """fct_panel_category_daily-shaped rows for one series, from the Python reference."""
+    chart = p_chart(k, n)
+    rows = []
+    for i, (ki, ni) in enumerate(zip(k, n)):
+        rows.append({"engine": "openai", "category": "cars", "brand": "Toyota",
+                     "prompt_version": "v", "run_date": PANEL_START + timedelta(days=i),
+                     "k": ki, "n": ni, "p_bar": chart.p_bar,
+                     "sigma_z": None if chart.sigma_z != chart.sigma_z else chart.sigma_z,
+                     "chart_eligible": bool(chart.eligible[i]),
+                     "outside_p_limits": bool(chart.outside_p[i]) if chart.eligible[i] else None,
+                     "outside_laney_limits": bool(chart.outside_laney[i]) if chart.eligible[i]
+                     and len(k) > 1 else None})
+    if tamper:
+        rows[tamper[0]][tamper[1]] = tamper[2]
+    return rows
+
+
+def test_mart_guard_passes_on_agreement_and_names_a_disagreement():
+    k, n = [12, 12, 12, 12, 12, 24], [24] * 6
+    assert mart_disagreements(_mart_rows(k, n)) == []
+    problems = mart_disagreements(_mart_rows(k, n, tamper=(5, "outside_p_limits", False)))
+    assert len(problems) == 1 and "2026-12-05" in problems[0]
+
+
+def test_weekly_table_flags_a_drop_the_daily_chart_cannot_see():
+    k = [23] * 14 + [14] * 7  # 95% for two weeks, then 60%
+    rows = weekly_table(_mart_rows(k, [24] * 21))
+    assert [(r["week"], r["flagged"], r["daily_flaggable"]) for r in rows] == [
+        (2, False, False), (3, True, False)]

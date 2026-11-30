@@ -13,6 +13,8 @@ the README):
   prompt, design effect
 - sensitivity.csv: how far each rate moves without the non-US or past-year prompts
 - control_summary.csv: brand-days outside the plain p-chart and the Laney p′ limits
+- weekly_shifts.csv: each week against the earlier weeks (Fisher's exact test), for every
+  brand, including those too rare or too common for the daily flags
 - zero_citations.csv: share of ok answers without a citation, engine × category
 - summary.md and the charts (*.png)
 
@@ -34,12 +36,15 @@ from pathlib import Path
 import numpy as np
 
 from panel_stats import (
+    WEEKLY_ALPHA,
     adjusted_wilson,
     budget_half_width,
     cluster_bootstrap,
+    p_chart,
     pooled_rho,
     pooled_rho_interval,
     variance_components,
+    weekly_shifts,
     wilson,
     wilson_half_width,
 )
@@ -78,7 +83,7 @@ def load(client) -> dict:
         select engine, category, brand, prompt_id, run_date, n, k
         from analytics.fct_panel_mentions_daily""").result_rows
     daily = client.query("""
-        select engine, category, brand, run_date, n, rate, p_bar, p_lcl, p_ucl,
+        select engine, category, brand, run_date, n, k, rate, p_bar, sigma_z, p_lcl, p_ucl,
                laney_lcl, laney_ucl, chart_eligible, outside_p_limits, outside_laney_limits,
                models_returned, prompt_version
         from analytics.fct_panel_category_daily
@@ -142,6 +147,10 @@ def brand_rates(cells, draws: int, seed: int = 0) -> tuple[list[dict], list[dict
                 tot_n, tot_k, draws=max(200, draws // 4),
                 rng=np.random.default_rng([seed, hash_key(set_name, engine, category)]))
             category_deff = 1 + (n0 - 1) * rho if ok else math.nan
+            # When every answer agrees, the interval borrows the category's clustering;
+            # the upper end of ρ, so it errs wide (DECISIONS #225).
+            cautious_deff = (1 + (n0 - 1) * rho_high if ok and not math.isnan(rho_high)
+                             else category_deff)
             rhos.append({
                 "prompt_set": set_name, "engine": engine, "category": category,
                 "brands": len(names), "brands_with_variance": len(ok),
@@ -154,7 +163,7 @@ def brand_rates(cells, draws: int, seed: int = 0) -> tuple[list[dict], list[dict
                 if big_n == 0:
                     continue
                 w_low, w_high = wilson(big_k, big_n)
-                adj = adjusted_wilson(n, k, fallback_design_effect=category_deff)
+                adj = adjusted_wilson(n, k, fallback_design_effect=cautious_deff)
                 # One generator per series, so a row doesn't depend on which others ran.
                 boot = cluster_bootstrap(n, k, draws, np.random.default_rng([seed, hash_key(
                     set_name, engine, category, brand)]))
@@ -187,7 +196,10 @@ def sensitivity(rates: list[dict]) -> list[dict]:
         if r["prompt_set"] == "all" or b is None:
             continue
         out.append({"prompt_set": r["prompt_set"], "engine": r["engine"],
-                    "category": r["category"], "brand": r["brand"], "rate_all": b["rate"],
+                    "category": r["category"], "brand": r["brand"],
+                    # Fewer prompts means a larger t quantile, so part of a subset's
+                    # extra width is the count, not the rates (DECISIONS #227).
+                    "prompts_all": b["prompts"], "prompts": r["prompts"], "rate_all": b["rate"],
                     "rate": r["rate"], "change": r["rate"] - b["rate"],
                     # For scale only: the subset is part of the full set, so a move beyond
                     # this is not a significance test (DECISIONS #222).
@@ -214,6 +226,52 @@ def control_summary(daily: list[dict]) -> list[dict]:
             "expected_by_chance": EXPECTED_OUTSIDE * len(eligible),
         })
     return out
+
+
+def _series(daily: list[dict]):
+    """(engine, category, brand, prompt_version) -> that series' days, in date order."""
+    groups = defaultdict(list)
+    for d in daily:
+        groups[(d["engine"], d["category"], d["brand"], d["prompt_version"])].append(d)
+    return {key: sorted(rows, key=lambda d: d["run_date"]) for key, rows in groups.items()}
+
+
+def weekly_table(daily: list[dict]) -> list[dict]:
+    """Every brand's week-on-earlier-weeks test (DECISIONS #224); `daily_flaggable` says
+    whether the daily chart could already flag every day of that week."""
+    out = []
+    for (engine, category, brand, _), rows in sorted(_series(daily).items()):
+        index = np.array([(d["run_date"] - PANEL_START).days for d in rows])
+        k = np.array([d["k"] for d in rows])
+        n = np.array([d["n"] for d in rows])
+        for w in weekly_shifts(index, k, n):
+            in_week = [d for d, i in zip(rows, index) if i // 7 == w.week - 1]
+            out.append({"engine": engine, "category": category, "brand": brand,
+                        "week": w.week, "days": w.days, "n": w.n, "rate": w.rate,
+                        "n_before": w.n_before, "rate_before": w.rate_before,
+                        "p_value": w.p_value, "flagged": w.flagged,
+                        "daily_flaggable": all(d["chart_eligible"] for d in in_week)})
+    return out
+
+
+def mart_disagreements(daily: list[dict]) -> list[str]:
+    """Where fct_panel_category_daily's limits differ from panel_stats.p_chart, the tested
+    Python copy of the same rules (DECISIONS #226). Empty means they agree."""
+    problems = []
+    for key, rows in _series(daily).items():
+        chart = p_chart([d["k"] for d in rows], [d["n"] for d in rows])
+        mart_sz = rows[0]["sigma_z"]
+        if abs(chart.p_bar - rows[0]["p_bar"]) > 1e-9 or (
+                (mart_sz is None) != math.isnan(chart.sigma_z)
+                or (mart_sz is not None and abs(mart_sz - chart.sigma_z) > 1e-9)):
+            problems.append(f"{key}: p_bar or sigma_z differ")
+        for d, el, op, ol in zip(rows, chart.eligible, chart.outside_p, chart.outside_laney):
+            mart = (bool(d["chart_eligible"]), bool(d["outside_p_limits"]),
+                    bool(d["outside_laney_limits"]))
+            if mart != (bool(el), bool(op), bool(ol)):
+                problems.append(f"{key} {d['run_date']}: mart {mart}, python "
+                                f"{(bool(el), bool(op), bool(ol))}")
+    return problems
 
 
 def model_changes(daily: list[dict]) -> dict[str, list[tuple[date, str]]]:
@@ -314,7 +372,7 @@ def chart_budget(plt, out: Path, rhos: list[dict]) -> None:
                     textcoords="offset points", ha="right", va="top", fontsize=7, color=INK_2)
         ax.set(xscale="log", title=LABEL[category], xlabel="answers per prompt")
         ax.set_xticks([1, 2, 6, 42], ["1", "2", "6", "42"])
-        if ax.lines:
+        if ax.get_legend_handles_labels()[0]:  # the marker line at 42 has no label
             ax.legend(loc="upper left")
     axes[0].set_ylabel("95% half-width at p = 0.5 (points)")
     fig.suptitle(f"Same {budget} answers: spread over more prompts, or rerun fewer",
@@ -470,7 +528,7 @@ def num(x: float) -> str:
     return "–" if math.isnan(x) else f"{x:.0f}"
 
 
-def summary_md(data, rates, rhos, sens, control, zero, changes) -> str:
+def summary_md(data, rates, rhos, sens, control, zero, changes, weekly) -> str:
     days = sorted({c[4] for c in data["cells"]})
     lines = [f"# Panel analysis: {days[0]} to {days[-1]} ({len(days)} day(s))", "",
              "Generated by `make analysis` from the panel marts. Intervals are 95%.", "",
@@ -504,8 +562,9 @@ def summary_md(data, rates, rhos, sens, control, zero, changes) -> str:
     lines += ["", "## Sensitivity: rates without some prompts", "",
               ("Largest change in any brand's rate, beside that brand's all-prompts half-width "
                "for scale. Descriptive only: the subset is part of the full set."), "",
-              "| Prompt set | Engine | Category | Largest change | All-prompts half-width |",
-              "|---|---|---|---|---|"]
+              ("| Prompt set | Engine | Category | Prompts kept | Largest change | "
+              "All-prompts half-width |"),
+              "|---|---|---|---|---|---|"]
     groups = defaultdict(list)
     for s in sens:
         groups[(s["prompt_set"], s["engine"], s["category"])].append(s)
@@ -513,7 +572,8 @@ def summary_md(data, rates, rhos, sens, control, zero, changes) -> str:
         big = max(rows, key=lambda s: abs(s["change"]))
         if abs(big["change"]) < 1e-12:
             continue  # the set drops no prompt in this category
-        lines.append(f"| {ps} | {LABEL[engine]} | {LABEL[category]} | {big['brand']} "
+        lines.append(f"| {ps} | {LABEL[engine]} | {LABEL[category]} | "
+                     f"{big['prompts']} of {big['prompts_all']} | {big['brand']} "
                      f"{big['change'] * 100:+.1f} pts | "
                      f"±{big['all_half_width'] * 100:.1f} pts |")
     lines += ["", "## Control charts", "",
@@ -527,6 +587,24 @@ def summary_md(data, rates, rhos, sens, control, zero, changes) -> str:
         lines.append(f"| {LABEL[c['engine']]} | {LABEL[c['category']]} | {c['days']} | "
                      f"{c['eligible_brand_days']} of {c['brand_days']} | {c['outside_p']} | "
                      f"{laney} |")
+    flagged = [w for w in weekly if w["flagged"]]
+    lines += ["", "## Weekly check (each week against the weeks before it)", "",
+              (f"Fisher's exact test at p < {WEEKLY_ALPHA}, the same false-alarm rate as the "
+               "3σ limits; it covers the brands too rare or too common for the daily flags. "
+               f"{len(weekly)} tests so far, so about {len(weekly) * WEEKLY_ALPHA:.1f} "
+               "false flags are expected by chance."), ""]
+    if not weekly:
+        lines.append("Needs a second week of data.")
+    elif not flagged:
+        lines.append("No week flagged.")
+    else:
+        lines += [("| Engine | Category | Brand | Week | Rate | Earlier weeks | p | "
+                  "Daily chart could flag |"), "|---|---|---|---|---|---|---|---|"]
+        for w in flagged:
+            lines.append(f"| {LABEL[w['engine']]} | {LABEL[w['category']]} | {w['brand']} | "
+                         f"{w['week']} ({w['days']} days) | {pct(w['rate'])} | "
+                         f"{pct(w['rate_before'])} | {w['p_value']:.1g} | "
+                         f"{'yes' if w['daily_flaggable'] else 'no'} |")
     marks = [f"- {LABEL[e]} {d}: {w}" for e, ms in changes.items() for d, w in ms]
     lines += ["", "Model or prompt-set changes:", "", *(marks or ["- none"])]
     lines += ["", "## Answers without a citation (search skipped)", "",
@@ -557,17 +635,24 @@ def main(argv: list[str] | None = None) -> int:
     if not data["cells"]:
         print("No panel days in the marts yet; run dbt build after the first scheduled day.")
         return 1
+    problems = mart_disagreements(data["daily"])
+    if problems:
+        print("fct_panel_category_daily disagrees with panel_stats.p_chart:", *problems[:10],
+              sep="\n  ")
+        return 2
     args.out.mkdir(parents=True, exist_ok=True)
     rates, rhos = brand_rates(data["cells"], args.draws)
+    weekly = weekly_table(data["daily"])
     sens = sensitivity(rates)
     control = control_summary(data["daily"])
     zero = zero_citations(data["citations"])
     changes = model_changes(data["daily"])
     for name, rows in [("brand_rates", rates), ("rho", rhos), ("sensitivity", sens),
-                       ("control_summary", control), ("zero_citations", zero)]:
+                       ("control_summary", control), ("zero_citations", zero),
+                       ("weekly_shifts", weekly)]:
         write_csv(args.out / f"{name}.csv", rows)
     (args.out / "summary.md").write_text(
-        summary_md(data, rates, rhos, sens, control, zero, changes))
+        summary_md(data, rates, rhos, sens, control, zero, changes, weekly))
 
     _style(plt)
     all_rho = [r["rho"] for r in rhos if r["prompt_set"] == "all" and not math.isnan(r["rho"])]
