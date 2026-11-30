@@ -1,5 +1,5 @@
 .PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
-	seeds seeds-check label-sample label-import score-rules \
+	analysis seeds seeds-check label-sample label-import score-rules \
 	classify-labels score-llm prompts-draw prompts-build panel-load panel-drill-copy collector-build collector-lint deploy invoke \
 	ci-fixtures ci-build
 
@@ -14,7 +14,7 @@ export DAGSTER_HOME := $(CURDIR)/.dagster_home
 install:
 	python3 -m venv $(VENV)
 	$(BIN)/pip install -q --upgrade pip
-	$(BIN)/pip install -q -e ".[dev]"
+	$(BIN)/pip install -q -e ".[dev,analysis]"
 
 # One command: start ClickHouse, wait until it is healthy, then run Dagster (UI on :3000).
 up:
@@ -102,6 +102,11 @@ panel-load:
 
 panel-drill-copy:
 	$(ENV) $(BIN)/python scripts/panel_ops.py copy $(DATE)
+
+# Panel analysis (SPEC §1, PLAN session 10): tables and charts from the marts into
+# data/analysis/ (gitignored). Rebuild the panel models first so new days are in.
+analysis:
+	$(ENV) $(BIN)/python analysis/panel_report.py
 
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check
