@@ -222,8 +222,9 @@ What kept it there:
 - **Few prompts per category.** 10–12 prompts carry the information, so intervals are
   adjusted for clustering and use a t quantile (DECISIONS #216). Even so, in simulation a
   rare brand that only a few prompts mention was covered about 70% of the time, not 95%.
-  Brands mentioned in fewer than about 5 answers a day aren't flagged on the control
-  charts (#217), and the prompts-vs-reruns trade-off assumes more real questions exist
+  Brands mentioned in fewer than about 5 answers a day, or in all but 5, aren't flagged
+  on the daily control charts (#217); a weekly exact test watches them instead, so a shift
+  shows up days late rather than never (#224), and the prompts-vs-reruns trade-off assumes more real questions exist
   (WildChat had only 10 usable graphics-card ones).
 - **The prompts are WildChat questions from 2023–24**, chosen at random from automatic
   filters and read by hand only to reject (with a logged reason). They are real wording, but

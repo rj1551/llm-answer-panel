@@ -16,7 +16,7 @@
 
 | When | What to do |
 |---|---|
-| Nov 30 – Dec 20 | The collector runs daily at 09:00 UTC on its own. Run `make up` every day or two so the sensor loads new days and the warn checks run (missed days wait safely in R2). |
+| Nov 30 – Dec 20 | The collector runs daily at 09:00 UTC on its own. Run `make up` every day or two so the sensor loads new days and the warn checks run (missed days wait safely in R2); then `make panel-refresh` rebuilds the panel marts and the analysis whenever you want fresh numbers. |
 | Nov 30 – Dec 20 | **Never run a plain `make deploy`:** it defaults to `COLLECTION_ENABLED=false` and stops collection. If a deploy is needed: `make deploy COLLECTION_ENABLED=true SCHEDULE_END_DATE=2026-12-20T10:00:00.000Z`. |
 | On an alarm email | Find the failing engine in the Dagster UI or CloudWatch logs, then rerun only it the same UTC day: `make invoke PAYLOAD='{"engines":["gemini"]}'` (about 92 paid calls). The latest complete run is the one published. |
 | First week | Check real spend on the OpenAI and Gemini dashboards against the estimates. |

@@ -1,5 +1,5 @@
 .PHONY: install up dagster down dbt-debug build test test-live lint validate load-wildchat \
-	analysis seeds seeds-check label-sample label-import score-rules \
+	analysis panel-refresh seeds seeds-check label-sample label-import score-rules \
 	classify-labels score-llm prompts-draw prompts-build panel-load panel-drill-copy collector-build collector-lint deploy invoke \
 	ci-fixtures ci-build
 
@@ -107,6 +107,12 @@ panel-drill-copy:
 # data/analysis/ (gitignored). Rebuild the panel models first so new days are in.
 analysis:
 	$(ENV) $(BIN)/python analysis/panel_report.py
+
+# The routine during the panel: rebuild the panel models on the newly published days, then
+# the analysis. Run after `make up` has let the sensor load them (PLAN operations).
+panel-refresh:
+	$(DBT) build --profiles-dir . --select stg_panel__responses+
+	$(MAKE) analysis
 
 # Offline checks that need neither Docker nor a database.
 validate: seeds-check
