@@ -224,13 +224,18 @@ What kept it there:
   from one chatbot's English-speaking users, not a sample of all shoppers.
 - **Simple brand matcher.** Case-insensitive whole-word match on a brand or its aliases.
   It's transparent but blunt: "Apple" the fruit would count, and "Mac" without "MacBook"
-  doesn't count as Apple (a bare "mac" would also match "MAC address"). Brand names that are
-  ordinary words (On, Nothing, Framework) only match multiword aliases.
+  doesn't count as Apple (a bare "mac" would also match "MAC address"). A mention isn't a
+  recommendation: "MacBook-like build quality" said of another laptop counts for Apple
+  (1 of 565 brand mentions on the first panel day). Brand names that are ordinary words
+  (On, Nothing, Framework) only match multiword aliases.
 - **WildChat's askers aren't a fixed market.** The country mix differs by category (India
   dominates smartphones, the US cars), so its brand rankings can't be read as one market's.
   The panel's prompts come from the same pool: 6 of the 46 name a market outside the US
   (2 India, 3 with euro budgets, 1 UK), while the panel's web search is set to the US. They
   stay, as real questions, and the analysis can show results with and without them.
+- **Some prompts are pinned to their year.** 3 of the 46 ask for the best laptop or phone
+  "in 2023" or "in 2024 this year", and the answers mostly stay in that year, even with web
+  search. They stay too, and the analysis shows results with and without them.
 - **The WildChat finding is small and old:** 9–32 replies per category, from models without
   web search. The classifier's instructions were clarified while looking at the same labels
   it is scored on, so its true precision is probably a little lower than 0.875.
