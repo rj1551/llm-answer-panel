@@ -1,0 +1,129 @@
+import math
+
+import numpy as np
+import pytest
+
+from panel_stats import (
+    Variance,
+    budget_half_width,
+    cluster_bootstrap,
+    pooled_rho,
+    variance_components,
+    wilson,
+    wilson_half_width,
+)
+
+
+@pytest.mark.parametrize("k, n, low, high", [
+    (5, 10, 0.2366, 0.7634), (0, 10, 0.0, 0.2775), (10, 10, 0.7225, 1.0),
+])
+def test_wilson_matches_textbook_values_and_the_dbt_macro(k, n, low, high):
+    # Same cases as dbt/tests/assert_wilson_interval_known_values.sql.
+    lo, hi = wilson(k, n)
+    assert lo == pytest.approx(low, abs=1e-4) and hi == pytest.approx(high, abs=1e-4)
+
+
+def test_wilson_is_nan_without_samples():
+    assert all(math.isnan(x) for x in wilson(0, 0))
+
+
+def test_wilson_needs_about_385_samples_for_five_points_at_one_half():
+    # SPEC §1: n = 1.96² · 0.25 / 0.05² ≈ 384.
+    assert wilson_half_width(0.5, 385) < 0.05 < wilson_half_width(0.5, 300)
+
+
+def test_rho_is_one_when_prompts_fully_decide_the_answer():
+    # Each prompt always or never mentions the brand: reruns add no information.
+    v = variance_components(n=[4, 4, 4, 4], k=[4, 0, 4, 0])
+    assert v.within == 0 and v.rho == 1
+    assert v.design_effect == pytest.approx(4)  # 1 + (4 − 1) · 1
+
+
+def test_rho_is_zero_when_prompts_share_one_rate():
+    # Identical per-prompt rates: the between estimate is negative by construction.
+    v = variance_components(n=[4, 4, 4, 4], k=[2, 2, 2, 2])
+    assert v.between < 0 and v.rho == 0 and v.design_effect == 1
+
+
+def test_rho_hand_computed_example():
+    # p_i = 1, 0.5, 0, 0.5 with 2 answers each: p̄ = 0.5, MSB = 2·(0.25+0+0.25+0)/3 = 1/3,
+    # MSW = (0 + 2·0.25 + 0 + 2·0.25)/(8 − 4) = 0.25, n0 = 2, σ²_b = (1/3 − 1/4)/2 = 1/24.
+    v = variance_components(n=[2, 2, 2, 2], k=[2, 1, 0, 1])
+    assert v.between == pytest.approx(1 / 24) and v.within == pytest.approx(0.25)
+    assert v.rho == pytest.approx((1 / 24) / (1 / 24 + 0.25))
+
+
+def test_rho_is_nan_without_variation_or_enough_prompts():
+    assert math.isnan(variance_components(n=[2, 2, 2], k=[0, 0, 0]).rho)
+    assert math.isnan(variance_components(n=[6], k=[3]).rho)
+
+
+def test_rho_recovers_a_known_value_from_simulated_prompts():
+    # Beta-binomial: prompt rates ~ Beta with mean 0.3 and ρ = 1 / (a + b + 1) = 0.25.
+    rng = np.random.default_rng(1)
+    a, b = 0.9, 2.1
+    rates = rng.beta(a, b, size=4000)
+    k = rng.binomial(10, rates)
+    v = variance_components(n=np.full(4000, 10), k=k)
+    assert v.rho == pytest.approx(0.25, abs=0.02)
+
+
+def test_pooled_rho_weights_brands_by_their_variance():
+    high = Variance(between=0.09, within=0.01, n0=2, n_prompts=10, n_answers=20)
+    none = Variance(between=-0.01, within=0.10, n0=2, n_prompts=10, n_answers=20)
+    assert pooled_rho([high, none]) == pytest.approx(0.09 / 0.20)
+    assert math.isnan(pooled_rho([Variance(math.nan, math.nan, math.nan, 1, 2)]))
+
+
+def test_bootstrap_is_reproducible_and_brackets_the_rate():
+    n = np.full((12, 3), 2)
+    k = np.random.default_rng(2).binomial(2, 0.4, size=(12, 3))
+    a = cluster_bootstrap(n, k, rng=np.random.default_rng(7))
+    b = cluster_bootstrap(n, k, rng=np.random.default_rng(7))
+    assert a == b
+    assert a.low <= a.rate <= a.high and a.n == 72
+
+
+def test_bootstrap_has_no_width_when_every_answer_agrees():
+    boot = cluster_bootstrap(np.full((5, 2), 2), np.full((5, 2), 2))
+    assert boot.rate == boot.low == boot.high == 1 and boot.se == 0
+
+
+def test_bootstrap_matches_binomial_without_clustering_and_widens_with_it():
+    rng = np.random.default_rng(3)
+    n = np.full((200, 5), 2)
+    independent = rng.binomial(2, 0.3, size=(200, 5))
+    clustered = np.repeat(rng.choice([0, 2], p=[0.7, 0.3], size=(200, 1)), 5, axis=1)
+    flat = cluster_bootstrap(n, independent, rng=np.random.default_rng(4))
+    lumpy = cluster_bootstrap(n, clustered, rng=np.random.default_rng(4))
+    assert flat.design_effect == pytest.approx(1, abs=0.25)
+    # Every answer of a prompt agrees, 10 per prompt: design effect ≈ 1 + 9 · 1 = 10.
+    assert lumpy.design_effect == pytest.approx(10, rel=0.25)
+    assert lumpy.n_eff == pytest.approx(200, rel=0.25)  # one answer's worth per prompt
+
+
+def test_bootstrap_ignores_empty_cells_and_rejects_bad_shapes():
+    n = np.array([[2, 0], [2, 2]])
+    k = np.array([[1, 0], [2, 1]])
+    assert cluster_bootstrap(n, k).rate == pytest.approx(4 / 6)
+    with pytest.raises(ValueError):
+        cluster_bootstrap(np.ones(3), np.ones(4))
+
+
+def test_bootstrap_counts_rerun_noise_once():
+    # The reason it resamples prompts only (DECISIONS #209): redrawing each prompt's days
+    # as well gave a design effect of about 1.7 here, with no clustering at all.
+    rng = np.random.default_rng(5)
+    n = np.full((300, 21), 2)
+    k = rng.binomial(2, 0.5, size=(300, 21))
+    assert cluster_bootstrap(n, k, rng=np.random.default_rng(6)).design_effect == pytest.approx(1, abs=0.15)
+
+
+def test_budget_reruns_help_only_without_clustering():
+    p, calls = 0.4, 96
+    # ρ = 0: only the number of calls matters.
+    assert budget_half_width(p, 0, 48, 2) == pytest.approx(budget_half_width(p, 0, 96, 1))
+    # ρ = 1: 48 prompts × 2 reruns are as good as 48 answers.
+    assert budget_half_width(p, 1, 48, 2) == pytest.approx(budget_half_width(p, 0, 48, 1))
+    # In between, spending the calls on prompts beats spending them on reruns.
+    assert budget_half_width(p, 0.3, calls, 1) < budget_half_width(p, 0.3, calls // 4, 4)
