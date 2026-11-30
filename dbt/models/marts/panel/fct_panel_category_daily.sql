@@ -10,6 +10,14 @@
 -- / 1.128; limits p̄ ± 3σ_iσ_z. σ_z > 1 means the days vary more than binomial (prompts
 -- differ), which widens the limits. Needs at least 2 days; null before that.
 -- The centre and σ_z use every day so far, so earlier days' limits move as days arrive.
+-- With the same prompts every day, days usually vary *less* than binomial (σ_z < 1), so
+-- Laney narrows the plain limits; σ_z > 1 would mean answers move together within a day
+-- (shared search results, news, a model change). DECISIONS #218.
+--
+-- Flags only where the normal approximation holds: n p̄ ≥ 5 and n (1 − p̄) ≥ 5 that day
+-- (`chart_eligible`). Rarer brand-days keep their limits but are never flagged: in
+-- simulation a 1% brand had 1.7–4.9% of days outside the Laney limits with nothing
+-- changing, against 0.27% nominal. DECISIONS #217.
 --
 -- The Wilson interval treats every answer as independent; answers cluster by prompt, so
 -- it is too narrow. analysis/ adds the cluster bootstrap and n_eff (SPEC §6).
@@ -80,11 +88,13 @@ select
     sigma_p,
     greatest(0, p_bar - 3 * sigma_p) as p_lcl,
     least(1, p_bar + 3 * sigma_p) as p_ucl,
-    rate < p_lcl or rate > p_ucl as outside_p_limits,
+    n * p_bar >= 5 and n * (1 - p_bar) >= 5 as chart_eligible,
+    if(chart_eligible, rate < p_lcl or rate > p_ucl, null) as outside_p_limits,
     z,
     moving_range,
     sigma_z,
     if(sigma_z is null, null, greatest(0, p_bar - 3 * sigma_p * sigma_z)) as laney_lcl,
     if(sigma_z is null, null, least(1, p_bar + 3 * sigma_p * sigma_z)) as laney_ucl,
-    if(sigma_z is null, null, rate < laney_lcl or rate > laney_ucl) as outside_laney_limits
+    if(sigma_z is null or not chart_eligible, null,
+       rate < laney_lcl or rate > laney_ucl) as outside_laney_limits
 from laney

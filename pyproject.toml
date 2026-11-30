@@ -16,6 +16,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "ruff==0.17.6", "PyYAML==6.0.4", "cfn-lint==1.61.0"]
+# analysis/ (SPEC §6): the bootstrap, ρ and the README charts; installed by make install.
+analysis = ["numpy==2.5.5", "matplotlib==3.11.2"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -38,4 +40,4 @@ src = [".", "collector/src", "scripts", "analysis"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["orchestration", "engines", "handler", "build_seeds", "labels", "score_intent_rules",
-                      "ci_fixtures"]
+                      "ci_fixtures", "panel_stats", "panel_report"]

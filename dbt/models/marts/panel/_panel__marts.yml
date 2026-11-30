@@ -69,6 +69,11 @@ models:
         description: >
           Mean moving range of the day z-scores / 1.128. Above 1 the days vary more than
           binomial sampling explains (overdispersion), so Laney's limits are wider.
+      - name: chart_eligible
+        description: >
+          n p̄ ≥ 5 and n (1 − p̄) ≥ 5 that day, so the normal-approximation limits hold.
+          outside_p_limits and outside_laney_limits are null on other days.
+        data_tests: [not_null]
       - name: models_returned
         description: Distinct model_returned values that day, comma-joined; mark changes on the charts.
 
