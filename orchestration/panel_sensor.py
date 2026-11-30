@@ -17,6 +17,7 @@ from dagster import (
     SensorEvaluationContext,
     SensorResult,
     define_asset_job,
+    in_process_executor,
     sensor,
 )
 
@@ -33,6 +34,12 @@ panel_wap_job = define_asset_job(
     "panel_write_audit_publish",
     selection=[panel_responses_staging, panel_responses],
     partitions_def=panel_partitions,
+    # One process for every step. Dagster's default (multiprocess) starts a Python process
+    # per step, each loading the whole code location; the two engines' runs start
+    # together, and on the laptop some step processes died without a log, so OpenAI's
+    # automatic load failed on 2026-11-27, -29 and -30 (DECISIONS #206). A run is 92 rows
+    # and well under a minute, so parallel steps buy nothing.
+    executor_def=in_process_executor,
     description="Load one engine's day into staging, audit it, and publish it if every "
     "blocking check passes.",
 )

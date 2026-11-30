@@ -243,3 +243,11 @@ def test_dbt_panel_vars_match_the_prompt_file():
     dbt_vars = yaml.safe_load((DBT_DIR / "dbt_project.yml").read_text())["vars"]
     assert dbt_vars["panel_samples_per_prompt"] == yaml.safe_load(prompts.read_text())["samples_per_prompt"]
     assert dbt_vars["panel_prompt_version"] == hashlib.sha256(prompts.read_bytes()).hexdigest()
+
+
+def test_panel_job_runs_in_one_process():
+    # Sensor-launched runs use the job's executor; the multiprocess default crashed steps
+    # when both engines' runs started at once (DECISIONS #206).
+    from orchestration.definitions import defs
+
+    assert defs.resolve_job_def("panel_write_audit_publish").executor_def.name == "in_process"
