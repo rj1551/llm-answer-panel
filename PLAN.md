@@ -20,5 +20,5 @@
 | Nov 30 – Dec 20 | **Never run a plain `make deploy`:** it defaults to `COLLECTION_ENABLED=false` and stops collection. If a deploy is needed: `make deploy COLLECTION_ENABLED=true SCHEDULE_END_DATE=2026-12-20T10:00:00.000Z`. |
 | On an alarm email | Find the failing engine in the Dagster UI or CloudWatch logs, then rerun only it the same UTC day: `make invoke PAYLOAD='{"engines":["gemini"]}'` (about 92 paid calls). The latest complete run is the one published. |
 | First week | Check real spend on the OpenAI and Gemini dashboards against the estimates. |
-| Dec 21 | `make deploy` (collection off) to disable the missing-run alarm (SPEC §3); confirm all 21 days are published. Optional: rotate or delete the panel API keys, or lower the spend caps. |
+| Dec 21 | `make deploy` (collection off) to disable the missing-run alarm (SPEC §3); confirm all 21 days are published (OpenAI has 20: Dec 8 was lost, DECISIONS #232). Optional: rotate or delete the panel API keys, or lower the spend caps. |
 | Any time | Create `.env.example` with key names only (DECISIONS #189; Claude's permissions can't write `.env*` files). |

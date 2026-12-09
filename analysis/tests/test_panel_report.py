@@ -109,3 +109,17 @@ def test_weekly_table_flags_a_drop_the_daily_chart_cannot_see():
     rows = weekly_table(_mart_rows(k, [24] * 21))
     assert [(r["week"], r["flagged"], r["daily_flaggable"]) for r in rows] == [
         (2, False, False), (3, True, False)]
+
+
+def test_a_lost_day_is_a_gap_not_a_zero():
+    # 2026-12-08: every OpenAI call failed (no credits), so the marts have no row that day
+    # (DECISIONS #232). The day must vanish, never become an all-zero column or a 0% day.
+    d3 = D2 + timedelta(days=1)
+    cells = [c for c in CELLS if c[4] == D1] + [(*c[:4], d3, *c[5:]) for c in CELLS if c[4] == D2]
+    _, days, n, _ = series_arrays(cells, drop=set())[("openai", "smartphones", "Apple")]
+    assert days == [D1, d3] and (n.sum(axis=0) > 0).all()
+
+    rows = _mart_rows([12] * 21, [24] * 21)
+    del rows[8]
+    weeks = weekly_table(rows)
+    assert [(r["week"], r["days"], r["flagged"]) for r in weeks] == [(2, 6, False), (3, 7, False)]
