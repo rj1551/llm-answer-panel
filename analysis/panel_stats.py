@@ -234,6 +234,23 @@ def budget_half_width(p: float, rho: float, prompts: float, reruns: float,
     return z * math.sqrt(p * (1 - p) / calls * (1 + (reruns - 1) * rho))
 
 
+def _pooled_rho_draws(n: np.ndarray, k: np.ndarray) -> np.ndarray:
+    """pooled_rho(variance_components(...)) for every draw at once: brands × draws ×
+    prompts in, one ρ per draw out. A unit test holds it to the readable versions."""
+    big_n, big_k = n.sum(axis=2), k.sum(axis=2)
+    prompts = (n > 0).sum(axis=2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        p = np.where(n > 0, k / n, 0.0)
+        msb = (n * (p - (big_k / big_n)[..., None]) ** 2).sum(axis=2) / (prompts - 1)
+        within = (n * p * (1 - p)).sum(axis=2) / (big_n - prompts)
+        n0 = (big_n - (n * n).sum(axis=2) / big_n) / (prompts - 1)
+        between = np.maximum((msb - within) / n0, 0.0)
+        ok = (prompts >= 2) & (big_n > prompts)
+        between = np.where(ok, between, 0.0).sum(axis=0)
+        total = between + np.where(ok, within, 0.0).sum(axis=0)
+        return np.where(total > 0, between / total, np.nan)
+
+
 def pooled_rho_interval(n: np.ndarray, k: np.ndarray, draws: int = 1000,
                         rng: np.random.Generator | None = None) -> tuple[float, float]:
     """95% percentile interval for the pooled ρ, resampling prompts (DECISIONS #219).
@@ -245,12 +262,8 @@ def pooled_rho_interval(n: np.ndarray, k: np.ndarray, draws: int = 1000,
     k = np.asarray(k, dtype=float)
     rng = rng or np.random.default_rng(0)
     prompts = n.shape[1]
-    out = []
-    for _ in range(draws):
-        pick = rng.integers(prompts, size=prompts)
-        out.append(pooled_rho([variance_components(n[b, pick], k[b, pick])
-                               for b in range(n.shape[0])]))
-    out = np.array(out)
+    pick = rng.integers(prompts, size=(draws, prompts))
+    out = _pooled_rho_draws(n[:, pick], k[:, pick])
     out = out[~np.isnan(out)]
     if not len(out):
         return math.nan, math.nan
