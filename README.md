@@ -233,8 +233,8 @@ table: `analytics.fct_wildchat_brand_share` (`make build`); scores: `make score-
 
 | Item | Cost |
 |---|---|
-| OpenAI, 92 calls a day with web search | ≈ $19.50 for 20 days (estimate; it matched the dashboard on the first day, $0.99); hard limit $40 on a dedicated project |
-| Gemini, 92 calls a day with grounding | ≈ $4.30 in tokens for 21 days (estimate); 3,685 searches, inside the 5,000 free each month. `est_cost_usd` prices every search at list price, so it reads $56; spend cap $20 |
+| OpenAI, 92 calls a day with web search | **$22.46 billed**, test runs included: about $0.98 a day, and nothing on the lost day. The estimate from the price table was $22.07; hard limit $40 on a dedicated project |
+| Gemini, 92 calls a day with grounding | **$4.93 billed**, test runs included: about $0.20 a day, all tokens (estimate: $4.90). The 4,101 searches stayed inside the 5,000 free each month; `est_cost_usd` prices them at list price, so it reads $62; spend cap $20 |
 | WildChat intent classifier, one full run | $0.21 for 3,187 calls |
 | Lambda, Scheduler, Parameter Store, CloudWatch, R2 | $0 (permanent free limits; R2 under 10 GB with no egress fees) |
 
@@ -340,8 +340,8 @@ What kept it there:
 - **The WildChat finding is small and old:** 9–32 replies per category, from models without
   web search. The classifier's instructions were clarified while looking at the same labels
   it is scored on, so its true precision is probably a little lower than 0.875.
-- **Estimated costs** in the data come from a price table in the code; real spend is checked
-  on the providers' dashboards.
+- **Costs in the data are estimates** from a price table in the code. Over the whole project
+  they came within 2% of the providers' dashboards, once Gemini's free searches are left out.
 
 ## Running it
 
