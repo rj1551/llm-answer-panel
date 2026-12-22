@@ -21,11 +21,69 @@ wording.
 
 | Part | State |
 |---|---|
-| Daily collector | Running: 21 scheduled days, 2026-11-30 to 2026-12-20, 09:00 UTC; the schedule ends itself |
+| Daily collector | Finished: 21 scheduled days, 2026-11-30 to 2026-12-20, 09:00 UTC; collection is off |
 | Write-audit-publish, dbt models (staging to panel marts), CI | Built and tested |
-| Panel analysis code (intervals, ρ, control charts, weekly check) | Built, tested and checked by simulation; rerun as days arrive (`make panel-refresh`) |
+| Panel analysis code (intervals, ρ, control charts, weekly check) | Built, tested and checked by simulation, on the real prompt rates too (`make coverage`) |
 | WildChat finding | Done, below |
-| Panel findings (sample-size curve, ρ, Laney p′-charts) | After day 21; this README gets the charts then |
+| Panel findings (ρ, prompts vs. reruns, control charts) | Done, below |
+
+## Panel findings
+
+21 days, 46 prompts × 2 answers a day per engine: 3,772 answers (Gemini 21 days, OpenAI 20;
+[one day was lost](#problems-found-and-fixed)). Intervals are 95%.
+
+**1. Which question was asked mostly matters more than chance, so reruns buy little.** ρ is the
+share of a brand's mention-rate variance that comes from the prompt; the rest is rerun noise.
+
+| Category | OpenAI ρ | Gemini ρ | Its 400–504 answers are worth |
+|---|---|---|---|
+| Laptops | 0.56 [0.33, 0.70] | 0.66 [0.49, 0.77] | 21 / 18 independent ones |
+| Cars | 0.73 [0.57, 0.81] | 0.58 [0.46, 0.65] | 16 / 20 |
+| Graphics cards | 0.46 [0.28, 0.61] | 0.61 [0.35, 0.84] | 21 / 16 |
+| Smartphones | 0.54 [0.41, 0.60] | 0.60 [0.51, 0.65] | 22 / 20 |
+
+The prompts are different real questions (the best laptop for Blender, a light and cheap 15.6"
+one), not paraphrases of one, so ρ measures the choice of question, not wording alone.
+
+**2. A trustworthy number needs hundreds of different questions.** For ±5 points on a 50%
+brand: about 385 prompts asked once, or about 305 asked twice (at the median ρ, 0.59). With
+12 prompts, even unlimited reruns stop at about ±22 points. The same 504 answers, split
+differently:
+
+![Half-width of the 95% interval against answers per prompt, for a fixed 504 answers: about 4 points at one answer per prompt, 19 to 24 points at this panel's 42](docs/charts/budget_tradeoff.png)
+
+Two answers per prompt is still useful: it is the minimum that measures ρ at all.
+
+**3. The wide intervals are the result.** Treating answers as independent gives OpenAI's
+Lenovo rate as 44% [39, 48]. Allowing for only 12 prompts behind it, it is 44% [25, 64].
+Neighbouring brands overlap almost completely.
+
+![Mention rates of the top five brands per category and engine, with the plain Wilson interval and the much wider one adjusted for clustering by prompt](docs/charts/intervals.png)
+
+On the same prompts, Gemini names more of the tracked brands per answer (4.0 against 2.1)
+and has the higher rate for 48 of 51 brands. That is a description of these prompts: the
+difference between engines wasn't tested.
+
+**4. Nothing measurable moved in 21 days.** No brand-day common enough to test left
+the plain control limits, and no week differed from the weeks before it. Laney's p′-chart, which rescales the limits to the
+day-to-day spread actually observed, narrowed them here (median σ_z 0.56 for Gemini, 0.58 for
+OpenAI), because the same prompts every day vary less than coin flips. It flagged 6 of 722
+brand-days. Shuffling each prompt's days, which removes any real day effect, still gives 2.8
+flags on average and 6 or more in 7% of panels, so these are weak evidence:
+
+| Engine, brand | Day | That day | Days before | Days after |
+|---|---|---|---|---|
+| Gemini, Mazda | Nov 30 | 29% | – | 49% |
+| OpenAI, Acer (laptops) | Nov 30 | 50% | – | 31% |
+| Gemini, Motorola | Dec 9 | 33% | 50% | 44% |
+| Gemini, Lenovo | Dec 10 | 58% | 71% | 70% |
+| Gemini, Subaru | Dec 13 | 33% | 19% | 26% |
+| Gemini, Dell | Dec 15 | 54% | 37% | 37% |
+
+![Daily mention rates of Lenovo, ASUS and Apple laptops on both engines, inside their control limits except Lenovo on Gemini on December 10](docs/charts/control_laptops.png)
+
+A steady daily number is therefore not a precise one: the same questions repeat the same
+answers, and a different set of questions could land 20 points away.
 
 ## What to look at
 
@@ -121,9 +179,9 @@ index, and split into parts by `PARTITION BY`. The choices:
 | `stg_wildchat__turns` (dbt) | none | `(conversation_id, turn_index)` | The model's grain. Joins from tagged messages to their text and to the next message (the reply) are lookups on this key |
 | `stg_panel__responses` (dbt) | none | `(run_date, engine, category, prompt_id, run_id, sample_idx)` | Daily series per engine and category are the panel's main reads |
 
-**At larger scale:** day × engine partitions are fine here (42 over the panel). Over years
+**At larger scale:** day × engine partitions are fine here (41 over the panel). Over years
 you'd partition by month and swap at a finer level, because thousands of small partitions
-slow merges. And every dbt model here is a full-refresh table (about 3,900 panel rows
+slow merges. And every dbt model here is a full-refresh table (about 3,800 panel rows
 rebuild in under a second). A typical "new rows only" incremental model would silently keep
 the old version of a republished day, so at scale the right tool is
 `incremental_strategy='insert_overwrite'` by partition.
@@ -175,8 +233,8 @@ table: `analytics.fct_wildchat_brand_share` (`make build`); scores: `make score-
 
 | Item | Cost |
 |---|---|
-| OpenAI, 92 calls a day with web search | $0.99 on the first panel day (dashboard, matching the estimate), ≈ $21 for the 21 days; hard limit $40 on a dedicated project |
-| Gemini, 92 calls a day with grounding | $0.21 on the first panel day (tokens only); ≈ 3,600 searches over the panel, inside the 5,000 free each month; spend cap $20 |
+| OpenAI, 92 calls a day with web search | ≈ $19.50 for 20 days (estimate; it matched the dashboard on the first day, $0.99); hard limit $40 on a dedicated project |
+| Gemini, 92 calls a day with grounding | ≈ $4.30 in tokens for 21 days (estimate); 3,685 searches, inside the 5,000 free each month. `est_cost_usd` prices every search at list price, so it reads $56; spend cap $20 |
 | WildChat intent classifier, one full run | $0.21 for 3,187 calls |
 | Lambda, Scheduler, Parameter Store, CloudWatch, R2 | $0 (permanent free limits; R2 under 10 GB with no egress fees) |
 
@@ -230,23 +288,33 @@ What kept it there:
     day vary less than coin flips. Laney rescales to the observed spread either way.
 
   Each problem now has a unit test that re-runs the simulation, so none can come back.
+- **One OpenAI day was lost** (2026-12-08): the prepaid credit ran out, so all 92 calls
+  failed. The error alarm sent its email and the error-rate audit kept the day unpublished.
+  It is a gap in the charts, not a 0% day, and a unit test holds that. A hard limit doesn't
+  help when the balance behind it is empty.
+- **Turning the collector off failed.** The final deploy rolled back, because it reused the
+  schedule's end date, and Scheduler rejects any update to a schedule whose end date has
+  passed, even one that disables it. The deploy now passes a future date with collection off.
 
 ## Limits
 
 - **API models, not apps.** Consumer apps add system prompts, memory and personalization;
   nothing here measures them.
-- **One model version, no snapshot.** `gpt-6-luna` has no dated snapshot, so OpenAI can
-  change it mid-panel. `model_returned` is recorded on every row and a daily check warns on
-  a change, but can't prevent one.
-- **Search isn't forced.** Gemini decides per answer whether to search and sometimes doesn't
-  (2 of 10 in a test), so part of its answers come from model memory. A daily check tracks
-  the share of answers with no citations.
+- **One model version, no snapshot.** `gpt-6-luna` has no dated snapshot, so OpenAI could
+  change it mid-panel. `model_returned` is recorded on every row and never changed, but an
+  update under the same name wouldn't show there.
+- **Search isn't forced.** 8% of Gemini's answers and 7% of OpenAI's carry no citation, so
+  they probably come from model memory. Laptops have the most: 21% [7, 50] on Gemini and
+  17% [4, 50] on OpenAI. A daily check tracks the share.
 - **Small panel.** 46 prompts × 2 samples × 21 days. 2 samples is the minimum that measures
   rerun noise; graphics cards has 10 prompts, because only 10 of its candidates were real,
   brand-free questions.
 - **Few prompts per category.** 10–12 prompts carry the information, so intervals are
-  adjusted for clustering and use a t quantile (DECISIONS #216). Even so, in simulation a
-  rare brand that only a few prompts mention was covered about 70% of the time, not 95%.
+  adjusted for clustering and use a t quantile (DECISIONS #216). Simulated on the panel's own
+  prompt rates, these "95%" intervals cover a median of 96% for brands mentioned in 20–80%
+  of answers, but 91% for those at 5–20%, and as little as 76–79% for some near 0% or 100%
+  (Gemini's 94% for AMD is one), where a few unusual prompts decide the rate. Plain Wilson
+  covers about 30–58% (#234).
   Brands mentioned in fewer than about 5 answers a day, or in all but 5, aren't flagged on
   the daily control charts (#217); a weekly exact test watches them instead, so a shift
   shows up days late rather than never (#224). The prompts-vs-reruns trade-off assumes more
@@ -264,10 +332,11 @@ What kept it there:
   dominates smartphones, the US cars), so its brand rankings can't be read as one market's.
   The panel's prompts come from the same pool: 6 of the 46 name a market outside the US
   (2 India, 3 with euro budgets, 1 UK), while the panel's web search is set to the US. They
-  stay, as real questions, and the analysis can show results with and without them.
+  stay, as real questions. Without them, Apple's smartphone rate rises 15 points on OpenAI
+  and 18 on Gemini; no brand in the other categories moves more than 6.
 - **Some prompts are pinned to their year.** 3 of the 46 ask for the best laptop or phone
   "in 2023" or "in 2024 this year", and the answers mostly stay in that year, even with web
-  search. They stay too, and the analysis shows results with and without them.
+  search. They stay too. Without them, no brand's rate moves more than 10 points.
 - **The WildChat finding is small and old:** 9–32 replies per category, from models without
   web search. The classifier's instructions were clarified while looking at the same labels
   it is scored on, so its true precision is probably a little lower than 0.875.
@@ -284,8 +353,9 @@ make up             # ClickHouse (localhost:8123) + Dagster UI on :3000
 make load-wildchat  # one-time: 86 parquet files, about 15 GB, no API calls
 make build          # every dbt model and test (WildChat turns take about 4 minutes)
 make test           # Python unit tests; make validate for the offline checks
-make panel-refresh  # during the panel: rebuild the panel marts, then the analysis
+make panel-refresh  # rebuild the panel marts, then the analysis
                     # (tables, summary.md and charts in data/analysis/)
+make coverage       # simulate interval coverage and chance flags on the panel's own rates
 ```
 
 Create a `.env` with these keys (names only; never commit values): `CLICKHOUSE_HOST`,
@@ -307,6 +377,7 @@ collector/      Lambda handler, engines, prompts.yaml, brands.yaml, SAM template
 orchestration/  Dagster: WildChat load, intent classifier, panel write-audit-publish, sensor
 dbt/            models (staging, intermediate, marts), seeds, tests, fixtures/ci
 analysis/       intent-rule scoring; panel statistics and report (make analysis)
+docs/charts/    the charts in this README, copied from make analysis
 scripts/        seed generation, labeling, prompt draw, CI fixture loader
 SPEC.md         the design and its reasoning;  DECISIONS.md  every choice, with why
 LABELING.md     the hand-labeling guide;       PLAN.md       the build sessions

@@ -357,7 +357,7 @@ def chart_budget(plt, out: Path, rhos: list[dict]) -> None:
     """Prompts vs reruns at a fixed budget: 504 answers per engine and category."""
     budget, reruns = 504, [1, 2, 3, 4, 6, 7, 12, 14, 21, 42]
     rho = {(r["engine"], r["category"]): r for r in rhos if r["prompt_set"] == "all"}
-    fig, axes = plt.subplots(1, 4, figsize=(10, 3.2), sharey=True)
+    fig, axes = plt.subplots(1, 4, figsize=(10, 3.9), sharey=True)
     for ax, category in zip(axes, CATEGORIES):
         for engine in ENGINES:
             row = rho.get((engine, category))
@@ -373,7 +373,7 @@ def chart_budget(plt, out: Path, rhos: list[dict]) -> None:
         ax.set(xscale="log", title=LABEL[category], xlabel="answers per prompt")
         ax.set_xticks([1, 2, 6, 42], ["1", "2", "6", "42"])
         if ax.get_legend_handles_labels()[0]:  # the marker line at 42 has no label
-            ax.legend(loc="upper left")
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.24))  # clear of the lines
     axes[0].set_ylabel("95% half-width at p = 0.5 (points)")
     fig.suptitle(f"Same {budget} answers: spread over more prompts, or rerun fewer",
                  color=INK, fontsize=11, fontweight="bold")
