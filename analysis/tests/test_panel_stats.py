@@ -5,6 +5,7 @@ import pytest
 
 from panel_stats import (
     Variance,
+    _pooled_rho_draws,
     adjusted_wilson,
     budget_half_width,
     cluster_bootstrap,
@@ -189,6 +190,16 @@ def test_rho_interval_brackets_the_estimate_and_is_wide_with_few_prompts():
     rho = pooled_rho([variance_components(n[b], k[b]) for b in range(3)])
     low, high = pooled_rho_interval(n, k, draws=300, rng=rng)
     assert low <= rho <= high and high - low > 0.2
+
+
+def test_vectorised_rho_draws_equal_the_readable_version():
+    rng = np.random.default_rng(17)
+    n = rng.integers(0, 5, size=(4, 50, 10)).astype(float)  # some prompts without answers
+    k = np.floor(rng.random(n.shape) * (n + 1))
+    k[3] = 0  # a brand nobody names
+    slow = [pooled_rho([variance_components(n[b, d], k[b, d]) for b in range(4)])
+            for d in range(50)]
+    assert _pooled_rho_draws(n, k) == pytest.approx(slow)
 
 
 def _days(rng, mu, rho, days=21, prompts=12, per_day=2):
